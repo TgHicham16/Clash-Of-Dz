@@ -1,0 +1,6 @@
+{
+  "name": "Clash of DZ",
+  "description": "لعبة دفاع عن القلعة مستوحاة من التراث الجزائري بأسلوب كرتوني ملوّن مع خرائط القصبة وقسنطينة وتيمقاد والطاسيلي وجرجرة.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

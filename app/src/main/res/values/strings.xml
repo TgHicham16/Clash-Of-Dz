@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">Clash of DZ</string>
+    <string name="tagline_ar">دافع عن قلاع التراث الجزائري</string>
+    <string name="sign_in_google">تسجيل الدخول عبر Google</string>
+    <string name="sign_out">تسجيل الخروج</string>
+    <string name="nav_maps">الخرائط</string>
+    <string name="nav_missions">المهام</string>
+    <string name="nav_shop">المتجر</string>
+    <string name="nav_profile">حسابي</string>
+    <string name="play_now">ابدأ المعركة</string>
+    <string name="tutorial_title">دليل القائد الجديد (اختياري)</string>
+    <string name="tutorial_skip">تخطي</string>
+    <string name="tutorial_next">التالي</string>
+    <string name="tutorial_done">فهمت، لنبدأ!</string>
+    <string name="pause_battle">إيقاف مؤقت</string>
+    <string name="resume_battle">متابعة اللعب</string>
+    <string name="exit_battle">العودة للخرائط</string>
+    <string name="victory_title">انتصار ساحق!</string>
+    <string name="defeat_title">سقطت القلعة!</string>
+    <string name="rescue_castle">إنقاذ القلعة (20 جوهرة)</string>
+</resources>

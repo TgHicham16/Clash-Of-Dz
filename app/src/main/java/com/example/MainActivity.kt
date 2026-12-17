@@ -1,0 +1,397 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AssignmentTurnedIn
+import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Storefront
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.auth.signOutFromApp
+import com.example.data.PlayerRepository
+import com.example.game.model.DefenseType
+import com.example.game.model.MapConfig
+import com.example.i18n.AppLanguage
+import com.example.i18n.LocalAppStrings
+import com.example.i18n.stringsFor
+import com.example.security.SecureVault
+import com.example.ui.auth.AuthScreen
+import com.example.ui.battle.BattleScreen
+import com.example.ui.maps.MapsTabScreen
+import com.example.ui.missions.MissionsTabScreen
+import com.example.ui.profile.ProfileTabScreen
+import com.example.ui.shop.ShopTabScreen
+import com.example.ui.theme.ClashOfDzTheme
+import com.example.ui.tutorial.NewPlayerGuideDialog
+import com.example.viewmodel.BattleViewModel
+import com.example.viewmodel.PlayerViewModel
+import com.example.viewmodel.UiState
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+
+private const val PREF_KEY_APP_LANG = "app_lang"
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            val context = LocalContext.current
+            var appLanguage by remember {
+                mutableStateOf(
+                    AppLanguage.fromCode(SecureVault.getEncryptedPref(context, PREF_KEY_APP_LANG))
+                )
+            }
+            val appStrings = remember(appLanguage) { stringsFor(appLanguage) }
+            val layoutDirection = if (appLanguage.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
+
+            val onSelectLanguage: (AppLanguage) -> Unit = { chosen ->
+                appLanguage = chosen
+                SecureVault.putEncryptedPref(context, PREF_KEY_APP_LANG, chosen.code)
+            }
+
+            ClashOfDzTheme {
+                CompositionLocalProvider(
+                    LocalAppStrings provides appStrings,
+                    LocalLayoutDirection provides layoutDirection
+                ) {
+                    ClashOfDzRoot(
+                        selectedLanguage = appLanguage,
+                        onSelectLanguage = onSelectLanguage
+                    )
+                }
+            }
+        }
+    }
+}
+
+private enum class HomeTab(val icon: ImageVector, val tag: String) {
+    MAPS(Icons.Rounded.Map, "nav_tab_maps"),
+    MISSIONS(Icons.Rounded.AssignmentTurnedIn, "nav_tab_missions"),
+    SHOP(Icons.Rounded.Storefront, "nav_tab_shop"),
+    PROFILE(Icons.Rounded.Person, "nav_tab_profile")
+}
+
+@Composable
+fun ClashOfDzRoot(
+    selectedLanguage: AppLanguage,
+    onSelectLanguage: (AppLanguage) -> Unit
+) {
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    val user = currentUser
+    if (user == null) {
+        AuthScreen(
+            selectedLanguage = selectedLanguage,
+            onSelectLanguage = onSelectLanguage,
+            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+        )
+    } else {
+        key(user.uid) {
+            AuthenticatedClashOfDzApp(
+                currentUserId = user.uid,
+                initialDisplayName = user.displayName,
+                selectedLanguage = selectedLanguage,
+                onSelectLanguage = onSelectLanguage
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthenticatedClashOfDzApp(
+    currentUserId: String,
+    initialDisplayName: String?,
+    selectedLanguage: AppLanguage,
+    onSelectLanguage: (AppLanguage) -> Unit
+) {
+    val strings = LocalAppStrings.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+
+    val playerViewModel: PlayerViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val databaseId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(databaseId)
+                PlayerViewModel(
+                    repository = PlayerRepository(db),
+                    currentUserId = currentUserId,
+                    initialDisplayName = initialDisplayName
+                )
+            }
+        }
+    )
+
+    val profileState by playerViewModel.profileState.collectAsStateWithLifecycle()
+    val recentBattlesState by playerViewModel.recentBattlesState.collectAsStateWithLifecycle()
+    val feedback by playerViewModel.feedbackMessage.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(feedback) {
+        val msg = feedback
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            playerViewModel.clearFeedback()
+        }
+    }
+
+    var currentTab by remember { mutableStateOf(HomeTab.MAPS) }
+    var activeBattleMap by remember { mutableStateOf<MapConfig?>(null) }
+    var battleSessionCounter by remember { mutableIntStateOf(0) }
+    var showGuideDialog by remember { mutableStateOf(false) }
+
+    when (val state = profileState) {
+        UiState.Loading -> {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    CircularProgressIndicator()
+                    Text(
+                        text = strings.loadingCastle,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                }
+            }
+        }
+        is UiState.Error -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = strings.cloudErrorTitle,
+                        style = MaterialTheme.typography.headlineMedium
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = state.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Button(
+                        onClick = {
+                            signOutFromApp(credentialManager, scope)
+                        }
+                    ) {
+                        Text(strings.retrySignIn)
+                    }
+                }
+            }
+        }
+        is UiState.Success -> {
+            val profile = state.data
+            val battleMap = activeBattleMap
+
+            if (battleMap != null) {
+                val battleKey = "${currentUserId}_${battleMap.id}_$battleSessionCounter"
+                val cardLevels = remember(
+                    profile.archerCardLevel,
+                    profile.cannonCardLevel,
+                    profile.frostCardLevel,
+                    profile.lightningCardLevel
+                ) {
+                    mapOf(
+                        DefenseType.ARCHER to profile.archerCardLevel.toInt(),
+                        DefenseType.CANNON to profile.cannonCardLevel.toInt(),
+                        DefenseType.FROST to profile.frostCardLevel.toInt(),
+                        DefenseType.LIGHTNING to profile.lightningCardLevel.toInt()
+                    )
+                }
+                val battleViewModel: BattleViewModel = viewModel(
+                    key = battleKey,
+                    factory = viewModelFactory {
+                        initializer {
+                            BattleViewModel(
+                                map = battleMap,
+                                cardLevels = cardLevels,
+                                initialShowTips = !profile.tutorialCompleted
+                            )
+                        }
+                    }
+                )
+                BattleScreen(
+                    battleViewModel = battleViewModel,
+                    profile = profile,
+                    onBattleFinished = { won, stars, kills, hpPct, gold, gems ->
+                        playerViewModel.recordBattleResult(
+                            profile = profile,
+                            mapId = battleMap.id,
+                            won = won,
+                            stars = stars,
+                            kills = kills,
+                            castleHpPercent = hpPct,
+                            rewardGold = gold,
+                            rewardGems = gems
+                        )
+                    },
+                    onRescueCastleRequested = { onSuccess ->
+                        playerViewModel.spendGemsForRescue(profile, onSuccess)
+                    },
+                    onReplayBattle = {
+                        battleSessionCounter++
+                    },
+                    onExitBattle = {
+                        activeBattleMap = null
+                    }
+                )
+            } else {
+                Scaffold(
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
+                    bottomBar = {
+                        NavigationBar {
+                            HomeTab.entries.forEach { tab ->
+                                val label = when (tab) {
+                                    HomeTab.MAPS -> strings.navMaps
+                                    HomeTab.MISSIONS -> strings.navMissions
+                                    HomeTab.SHOP -> strings.navShop
+                                    HomeTab.PROFILE -> strings.navProfile
+                                }
+                                NavigationBarItem(
+                                    selected = currentTab == tab,
+                                    onClick = { currentTab = tab },
+                                    icon = { Icon(tab.icon, contentDescription = label) },
+                                    label = { Text(label) },
+                                    modifier = Modifier.testTag(tab.tag)
+                                )
+                            }
+                        }
+                    }
+                ) { innerPadding ->
+                    when (currentTab) {
+                        HomeTab.MAPS -> {
+                            MapsTabScreen(
+                                profile = profile,
+                                onPlayMap = { selectedMap ->
+                                    battleSessionCounter++
+                                    activeBattleMap = selectedMap
+                                },
+                                onOpenGuide = { showGuideDialog = true },
+                                onSkipGuide = { playerViewModel.setTutorialCompleted(true) },
+                                modifier = Modifier.padding(innerPadding)
+                            )
+                        }
+                        HomeTab.MISSIONS -> {
+                            MissionsTabScreen(
+                                profile = profile,
+                                missions = playerViewModel.buildDailyMissions(profile, strings),
+                                canClaimDailyLogin = playerViewModel.canClaimDailyLogin(profile),
+                                freeChestRemainingSec = playerViewModel.remainingFreeChestSeconds(profile),
+                                onClaimDailyLogin = { playerViewModel.claimDailyLogin(profile, strings) },
+                                onClaimFreeChest = { playerViewModel.claimFreeChest(profile, strings) },
+                                onOpenRareChest = { playerViewModel.openRareChest(profile, strings) },
+                                onClaimMission = { mission -> playerViewModel.claimMission(profile, mission, strings) },
+                                modifier = Modifier.padding(innerPadding)
+                            )
+                        }
+                        HomeTab.SHOP -> {
+                            ShopTabScreen(
+                                profile = profile,
+                                onUpgradeCard = { def -> playerViewModel.upgradeDefenseCard(profile, def.key, strings) },
+                                onBuyOrEquipSkin = { skin -> playerViewModel.buyOrEquipSkin(profile, skin, strings) },
+                                modifier = Modifier.padding(innerPadding)
+                            )
+                        }
+                        HomeTab.PROFILE -> {
+                            val battles = (recentBattlesState as? UiState.Success)?.data ?: emptyList()
+                            ProfileTabScreen(
+                                profile = profile,
+                                recentBattles = battles,
+                                selectedLanguage = selectedLanguage,
+                                onSelectLanguage = onSelectLanguage,
+                                onUpdateName = { newName ->
+                                    playerViewModel.updateProfileIdentity(profile, newName, profile.avatarKey, strings)
+                                },
+                                onOpenGuide = { showGuideDialog = true },
+                                onSignOut = {
+                                    signOutFromApp(credentialManager, scope)
+                                },
+                                modifier = Modifier.padding(innerPadding)
+                            )
+                        }
+                    }
+                }
+
+                if (showGuideDialog) {
+                    NewPlayerGuideDialog(
+                        onDismiss = { showGuideDialog = false },
+                        onComplete = {
+                            showGuideDialog = false
+                            if (!profile.tutorialCompleted) {
+                                playerViewModel.setTutorialCompleted(true)
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
