@@ -233,7 +233,7 @@ fun verifyPhoneSmsCode(
     scope.launch {
         try {
             val credential = PhoneAuthProvider.getCredential(verificationId, smsCode)
-            Firebase.auth.signInWithCredential(credential).await()
+            signInOrLinkCredential(credential)
             onVerified()
         } catch (e: CancellationException) {
             throw e
