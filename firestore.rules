@@ -64,6 +64,7 @@ service cloud.firestore {
         d.keys().hasOnly([
           'userId', 'email', 'playerTag', 'displayName', 'firstName', 'lastName',
           'age', 'gender', 'bio', 'avatarKey', 'customAvatarBase64',
+          'countryCode', 'heroLevel', 'bestEndlessWave', 'claimedCodexIds', 'clanId', 'clanName',
           'pinnedAchievementIds', 'legalConsentVersion', 'legalAcceptedAtMs',
           'gems', 'gold', 'xp', 'level',
           'totalWins', 'totalKills', 'totalStars',
@@ -86,6 +87,12 @@ service cloud.firestore {
         (!('bio' in d) || (d.bio is string && d.bio.size() <= 80)) &&
         d.avatarKey is string && d.avatarKey.size() >= 1 && d.avatarKey.size() <= 32 &&
         (!('customAvatarBase64' in d) || (d.customAvatarBase64 is string && d.customAvatarBase64.size() <= 45000)) &&
+        (!('countryCode' in d) || (d.countryCode is string && d.countryCode.size() >= 2 && d.countryCode.size() <= 4)) &&
+        (!('heroLevel' in d) || d.heroLevel == 1) &&
+        (!('bestEndlessWave' in d) || d.bestEndlessWave == 0) &&
+        (!('claimedCodexIds' in d) || d.claimedCodexIds == []) &&
+        (!('clanId' in d) || d.clanId == '') &&
+        (!('clanName' in d) || d.clanName == '') &&
         (!('pinnedAchievementIds' in d) || (d.pinnedAchievementIds is list && d.pinnedAchievementIds.size() <= 4)) &&
         (!('legalConsentVersion' in d) || (d.legalConsentVersion is string && d.legalConsentVersion.size() <= 20)) &&
         (!('legalAcceptedAtMs' in d) || (d.legalAcceptedAtMs is int && d.legalAcceptedAtMs >= 0)) &&
@@ -127,56 +134,81 @@ service cloud.firestore {
         orderId != e.get('lastPurchaseOrderId', '');
     }
 
+    function isOptStr(v, maxLen) {
+      return v is string && v.size() <= maxLen;
+    }
+
+    function isOptAge(v) {
+      return v is int && (v == 0 || (v >= 10 && v <= 99));
+    }
+
+    function isOptList(v, maxLen) {
+      return v is list && v.size() <= maxLen;
+    }
+
+    function isIntRange(v, minV, maxV) {
+      return v is int && v >= minV && v <= maxV;
+    }
+
+    function isCardStep(v, prev) {
+      return v is int && v >= prev && v <= 5 && v <= prev + 1;
+    }
+
     function isValidProfileMeta(d) {
+      let age = d.get('age', 0);
       return d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 30 &&
-        (!('playerTag' in d) || d.playerTag == '' || isValidPlayerTag(d.playerTag)) &&
-        d.get('firstName', '') is string && d.get('firstName', '').size() <= 30 &&
-        d.get('lastName', '') is string && d.get('lastName', '').size() <= 30 &&
-        (d.get('age', 0) == 0 || (d.get('age', 0) >= 10 && d.get('age', 0) <= 99)) &&
+        d.get('firstName', '').size() <= 30 &&
+        d.get('lastName', '').size() <= 30 &&
+        (age == 0 || (age >= 10 && age <= 99)) &&
         d.get('gender', 'unspecified') in ['unspecified', 'male', 'female'] &&
-        d.get('bio', '') is string && d.get('bio', '').size() <= 80 &&
-        d.avatarKey is string && d.avatarKey.size() >= 1 && d.avatarKey.size() <= 32 &&
-        d.get('customAvatarBase64', '') is string && d.get('customAvatarBase64', '').size() <= 45000 &&
-        d.get('pinnedAchievementIds', []) is list && d.get('pinnedAchievementIds', []).size() <= 4 &&
-        d.get('legalConsentVersion', '') is string && d.get('legalConsentVersion', '').size() <= 20;
+        d.get('bio', '').size() <= 80 &&
+        d.get('customAvatarBase64', '').size() <= 45000 &&
+        d.get('countryCode', 'GL').size() <= 4 &&
+        d.get('clanId', '').size() <= 40 &&
+        d.get('clanName', '').size() <= 30 &&
+        d.get('pinnedAchievementIds', []).size() <= 4;
     }
 
     function isValidPlayerSelfUpdate(d, e) {
+      let dHero = d.get('heroLevel', 1);
+      let eHero = e.get('heroLevel', 1);
+      let dAds = d.get('dailyAdsWatched', 0);
+      let dWave = d.get('bestEndlessWave', 0);
       return d.userId == e.userId &&
         d.createdAt == e.createdAt &&
         e.get('accountStatus', 'active') != 'banned' &&
         d.get('accountStatus', null) == e.get('accountStatus', null) &&
         d.get('banReason', null) == e.get('banReason', null) &&
         d.get('riskScore', null) == e.get('riskScore', null) &&
-        d.keys().size() <= 54 &&
+        d.keys().size() <= 62 &&
         isValidProfileMeta(d) &&
-        d.gems is int && d.gems >= 0 && d.gems <= 1000000 &&
+        d.gems >= 0 && d.gems <= 1000000 &&
         ((d.get('totalPurchasedGems', 0) == e.get('totalPurchasedGems', 0) && d.gems <= e.gems + 60) || isValidPurchaseGemDelta(d, e)) &&
-        d.gold is int && d.gold >= 0 && d.gold <= 10000000 && d.gold <= e.gold + 650 &&
-        d.xp is int && d.xp >= e.xp && d.xp <= e.xp + 400 && d.xp <= 10000000 &&
-        d.level is int && d.level >= 1 && d.level <= 100 &&
+        d.gold >= 0 && d.gold <= 10000000 && d.gold <= e.gold + 650 &&
+        d.xp >= e.xp && d.xp <= e.xp + 400 &&
+        d.level >= 1 && d.level <= 100 &&
         d.totalWins >= e.totalWins && d.totalWins <= e.totalWins + 1 &&
         d.totalKills >= e.totalKills && d.totalKills <= e.totalKills + 200 &&
         d.totalStars >= 0 && d.totalStars <= 15 &&
-        d.casbahStars <= 3 && d.constantineStars <= 3 && d.timgadStars <= 3 && d.tassiliStars <= 3 && d.djurdjuraStars <= 3 &&
         d.archerCardLevel >= e.archerCardLevel && d.archerCardLevel <= 5 && d.archerCardLevel <= e.archerCardLevel + 1 &&
         d.cannonCardLevel >= e.cannonCardLevel && d.cannonCardLevel <= 5 && d.cannonCardLevel <= e.cannonCardLevel + 1 &&
         d.frostCardLevel >= e.frostCardLevel && d.frostCardLevel <= 5 && d.frostCardLevel <= e.frostCardLevel + 1 &&
         d.lightningCardLevel >= e.lightningCardLevel && d.lightningCardLevel <= 5 && d.lightningCardLevel <= e.lightningCardLevel + 1 &&
+        dHero >= eHero && dHero <= 5 && dHero <= eHero + 1 &&
+        dWave >= e.get('bestEndlessWave', 0) && dWave <= 100 &&
+        d.get('claimedCodexIds', []).size() <= 10 &&
+        d.ownedSkins.size() <= 10 &&
+        d.claimedMissionIds.size() <= 10 &&
         d.equippedSkin in ['classic', 'royal_gold', 'emerald_crescent', 'sahara_sunset'] &&
-        d.ownedSkins is list && d.ownedSkins.size() <= 10 &&
         d.tutorialCompleted is bool &&
-        d.dailyStreakDay >= 0 && d.dailyStreakDay <= 7 &&
-        d.freeChestLastClaimMs >= e.freeChestLastClaimMs &&
-        d.dailyKills <= 100000 && d.dailyWins <= 1000 && d.dailyUpgrades <= 1000 &&
-        d.claimedMissionIds is list && d.claimedMissionIds.size() <= 10 &&
-        d.get('dailyAdsWatched', 0) >= 0 && d.get('dailyAdsWatched', 0) <= 5 &&
+        dAds >= 0 && dAds <= 5 &&
         d.updatedAt is timestamp && d.updatedAt <= request.time &&
         (
           (d.archerCardLevel == e.archerCardLevel &&
             d.cannonCardLevel == e.cannonCardLevel &&
             d.frostCardLevel == e.frostCardLevel &&
             d.lightningCardLevel == e.lightningCardLevel &&
+            dHero == eHero &&
             d.ownedSkins == e.ownedSkins) ||
           (d.gold <= e.gold && d.gems <= e.gems)
         );
@@ -202,23 +234,33 @@ service cloud.firestore {
           'level', 'totalWins', 'totalKills', 'totalStars',
           'unlockedAchievements', 'pinnedAchievements', 'updatedAt'
         ]) &&
-        d.keys().size() == 17 &&
+        d.keys().hasOnly([
+          'userId', 'playerTag', 'displayName', 'firstName', 'lastName',
+          'age', 'gender', 'bio', 'avatarKey', 'customAvatarBase64',
+          'countryCode', 'heroLevel', 'bestEndlessWave', 'clanName',
+          'level', 'totalWins', 'totalKills', 'totalStars',
+          'unlockedAchievements', 'pinnedAchievements', 'updatedAt'
+        ]) &&
         d.userId == request.auth.uid &&
         d.playerTag == tag &&
         d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 30 &&
-        d.firstName is string && d.firstName.size() <= 30 &&
-        d.lastName is string && d.lastName.size() <= 30 &&
-        d.age is int && (d.age == 0 || (d.age >= 10 && d.age <= 99)) &&
+        isOptStr(d.firstName, 30) &&
+        isOptStr(d.lastName, 30) &&
+        isOptAge(d.age) &&
         d.gender in ['unspecified', 'male', 'female'] &&
-        d.bio is string && d.bio.size() <= 80 &&
+        isOptStr(d.bio, 80) &&
         d.avatarKey is string && d.avatarKey.size() >= 1 && d.avatarKey.size() <= 32 &&
-        d.customAvatarBase64 is string && d.customAvatarBase64.size() <= 45000 &&
-        d.level is int && d.level >= 1 && d.level <= 100 &&
-        d.totalWins is int && d.totalWins >= 0 && d.totalWins <= 1000000 &&
-        d.totalKills is int && d.totalKills >= 0 && d.totalKills <= 10000000 &&
-        d.totalStars is int && d.totalStars >= 0 && d.totalStars <= 15 &&
-        d.unlockedAchievements is list && d.unlockedAchievements.size() <= 16 &&
-        d.pinnedAchievements is list && d.pinnedAchievements.size() <= 4 &&
+        isOptStr(d.customAvatarBase64, 45000) &&
+        isOptStr(d.get('countryCode', 'GL'), 4) &&
+        isIntRange(d.get('heroLevel', 1), 1, 5) &&
+        isIntRange(d.get('bestEndlessWave', 0), 0, 100) &&
+        isOptStr(d.get('clanName', ''), 30) &&
+        isIntRange(d.level, 1, 100) &&
+        isIntRange(d.totalWins, 0, 1000000) &&
+        isIntRange(d.totalKills, 0, 10000000) &&
+        isIntRange(d.totalStars, 0, 15) &&
+        isOptList(d.unlockedAchievements, 16) &&
+        isOptList(d.pinnedAchievements, 4) &&
         d.updatedAt is timestamp && d.updatedAt <= request.time;
     }
 
@@ -244,7 +286,7 @@ service cloud.firestore {
         ]) &&
         d.keys().size() == 9 &&
         d.userId == request.auth.uid &&
-        d.mapId in ['casbah', 'constantine', 'timgad', 'tassili', 'djurdjura'] &&
+        d.mapId in ['casbah', 'constantine', 'timgad', 'tassili', 'djurdjura', 'endless'] &&
         d.won is bool &&
         d.stars in [0, 1, 2, 3] &&
         d.kills is int && d.kills >= 0 && d.kills <= 10000 &&
@@ -403,6 +445,115 @@ service cloud.firestore {
       allow get: if docId == 'status';
       allow list: if false;
       allow create, update: if isOwnerAccount() && docId == 'status' && isValidMaintenanceStatus(request.resource.data);
+      allow delete: if false;
+    }
+
+    function isValidLeaderboardEntry(d) {
+      return d.keys().hasAll([
+          'userId', 'playerTag', 'displayName', 'countryCode', 'avatarKey',
+          'level', 'totalStars', 'totalWins', 'bestEndlessWave', 'heroLevel',
+          'clanName', 'score', 'updatedAt'
+        ]) &&
+        d.keys().size() == 13 &&
+        d.userId == request.auth.uid &&
+        isValidPlayerTag(d.playerTag) &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 30 &&
+        d.countryCode is string && d.countryCode.size() >= 2 && d.countryCode.size() <= 4 &&
+        d.avatarKey is string && d.avatarKey.size() >= 1 && d.avatarKey.size() <= 32 &&
+        d.level is int && d.level >= 1 && d.level <= 100 &&
+        d.totalStars is int && d.totalStars >= 0 && d.totalStars <= 15 &&
+        d.totalWins is int && d.totalWins >= 0 && d.totalWins <= 1000000 &&
+        d.bestEndlessWave is int && d.bestEndlessWave >= 0 && d.bestEndlessWave <= 100 &&
+        d.heroLevel is int && d.heroLevel >= 1 && d.heroLevel <= 5 &&
+        d.clanName is string && d.clanName.size() <= 30 &&
+        d.score is int && d.score >= 0 && d.score <= 50000000 &&
+        d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    match /leaderboard/{userId} {
+      allow get, list: if isSignedIn();
+      allow create, update: if isOwner(userId) && isValidLeaderboardEntry(request.resource.data);
+      allow delete: if isOwner(userId) || isAdminAccount();
+    }
+
+    function isValidClanCreate(d) {
+      return d.keys().hasAll([
+          'name', 'tag', 'motto', 'countryCode', 'leaderUid', 'leaderName',
+          'memberCount', 'totalStars', 'createdAt', 'updatedAt'
+        ]) &&
+        d.keys().size() == 10 &&
+        d.name is string && d.name.size() >= 3 && d.name.size() <= 28 &&
+        d.tag is string && d.tag.matches('^[A-Z0-9]{2,5}$') &&
+        d.motto is string && d.motto.size() <= 60 &&
+        d.countryCode is string && d.countryCode.size() >= 2 && d.countryCode.size() <= 4 &&
+        d.leaderUid == request.auth.uid &&
+        d.leaderName is string && d.leaderName.size() >= 1 && d.leaderName.size() <= 30 &&
+        d.memberCount == 1 &&
+        d.totalStars is int && d.totalStars >= 0 && d.totalStars <= 15 &&
+        d.createdAt is timestamp && d.createdAt <= request.time &&
+        d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidClanUpdate(d, e) {
+      return d.leaderUid == e.leaderUid &&
+        d.name == e.name &&
+        d.tag == e.tag &&
+        d.createdAt == e.createdAt &&
+        d.keys().size() == 10 &&
+        d.memberCount is int && d.memberCount >= 1 && d.memberCount <= 30 &&
+        d.memberCount >= e.memberCount - 1 && d.memberCount <= e.memberCount + 1 &&
+        d.totalStars is int && d.totalStars >= 0 && d.totalStars <= 500 &&
+        d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidClanMember(d) {
+      return d.keys().hasAll([
+          'userId', 'playerTag', 'displayName', 'countryCode', 'avatarKey',
+          'role', 'totalStars', 'bestEndlessWave', 'joinedAt'
+        ]) &&
+        d.keys().size() == 9 &&
+        d.userId == request.auth.uid &&
+        isValidPlayerTag(d.playerTag) &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 30 &&
+        d.countryCode is string && d.countryCode.size() >= 2 && d.countryCode.size() <= 4 &&
+        d.avatarKey is string && d.avatarKey.size() >= 1 && d.avatarKey.size() <= 32 &&
+        d.role in ['leader', 'member'] &&
+        d.totalStars is int && d.totalStars >= 0 && d.totalStars <= 15 &&
+        d.bestEndlessWave is int && d.bestEndlessWave >= 0 && d.bestEndlessWave <= 100 &&
+        d.joinedAt is timestamp && d.joinedAt <= request.time;
+    }
+
+    match /clans/{clanId} {
+      allow get, list: if isSignedIn();
+      allow create: if isSignedIn() && clanId.matches('^[a-zA-Z0-9_\\-]{4,40}$') && isValidClanCreate(request.resource.data);
+      allow update: if isSignedIn() && isValidClanUpdate(request.resource.data, resource.data);
+      allow delete: if isSignedIn() && (resource.data.leaderUid == request.auth.uid || isAdminAccount());
+
+      match /members/{memberUid} {
+        allow get, list: if isSignedIn();
+        allow create, update: if isOwner(memberUid) && isValidClanMember(request.resource.data);
+        allow delete: if isOwner(memberUid) || isAdminAccount();
+      }
+    }
+
+    function isValidOwnerVaultLock(d) {
+      return d.keys().hasAll([
+          'ownerEmail', 'saltBase64', 'hashBase64', 'encryptedSeal', 'iterations', 'updatedAt'
+        ]) &&
+        d.keys().size() == 6 &&
+        d.ownerEmail is string && d.ownerEmail == request.auth.token.email.lower() &&
+        d.saltBase64 is string && d.saltBase64.size() >= 16 && d.saltBase64.size() <= 128 &&
+        d.hashBase64 is string && d.hashBase64.size() >= 32 && d.hashBase64.size() <= 128 &&
+        d.encryptedSeal is string && d.encryptedSeal.size() >= 20 && d.encryptedSeal.size() <= 512 &&
+        d.iterations is int && d.iterations >= 100000 && d.iterations <= 500000 &&
+        d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    // Strictly Owner-only cryptographic passphrase hash & verifier vault
+    match /owner_security/{docId} {
+      allow get: if isOwnerAccount() && docId == 'vault_lock';
+      allow list: if false;
+      allow create, update: if isOwnerAccount() && docId == 'vault_lock' && isValidOwnerVaultLock(request.resource.data);
       allow delete: if false;
     }
   }

@@ -23,12 +23,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -44,21 +49,27 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.data.HeritageCodexCatalog
 import com.example.data.PlayerProfile
+import com.example.data.WorldCountries
 import com.example.game.maps.AlgerianMaps
 import com.example.game.model.MapConfig
+import com.example.i18n.AppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.ui.theme.AtlasEmerald
 import com.example.ui.theme.CasbahCobalt
 import com.example.ui.theme.CasbahDeepNavy
 import com.example.ui.theme.FrostCyan
 import com.example.ui.theme.HeritageGold
+import com.example.ui.theme.LightningViolet
 import com.example.ui.tutorial.OptionalGuideWelcomeCard
 
 @Composable
@@ -69,9 +80,17 @@ fun MapsTabScreen(
     onPlayMap: (MapConfig) -> Unit,
     onOpenGuide: () -> Unit,
     onSkipGuide: () -> Unit,
+    onOpenLeaderboard: () -> Unit = {},
+    onOpenCodex: () -> Unit = {},
+    onOpenHero: () -> Unit = {},
+    onOpenClans: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
+    val lang = strings.language
+    val claimableCodexCount = HeritageCodexCatalog.entries.count { entry ->
+        profile.totalStars >= entry.unlockStarsRequired.toLong() && entry.id !in profile.claimedCodexIds
+    }
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter
@@ -181,9 +200,11 @@ fun MapsTabScreen(
 
                             Column {
                                 Text(
-                                    text = strings.welcomeCommander(profile.displayName),
+                                    text = "${WorldCountries.flagFor(profile.countryCode)} ${strings.welcomeCommander(profile.displayName)}",
                                     style = MaterialTheme.typography.headlineMedium,
-                                    color = Color.White
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = strings.levelAndChooseMap(profile.level),
@@ -203,6 +224,84 @@ fun MapsTabScreen(
                         onSkipGuide = onSkipGuide
                     )
                 }
+            }
+
+            // Global Command Strip: Leaderboard, Heritage Codex, Numidian Hero, Clans
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    GlobalFeatureTile(
+                        icon = Icons.Rounded.EmojiEvents,
+                        tint = HeritageGold,
+                        label = when (lang) {
+                            AppLanguage.AR -> "الترتيب"
+                            AppLanguage.FR -> "Rang"
+                            AppLanguage.ES -> "Ranking"
+                            AppLanguage.EN -> "Rankings"
+                        },
+                        badge = WorldCountries.flagFor(profile.countryCode),
+                        onClick = onOpenLeaderboard,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_leaderboard_tile")
+                    )
+                    GlobalFeatureTile(
+                        icon = Icons.Rounded.AutoStories,
+                        tint = AtlasEmerald,
+                        label = when (lang) {
+                            AppLanguage.AR -> "التراث"
+                            AppLanguage.FR -> "Codex"
+                            AppLanguage.ES -> "Códice"
+                            AppLanguage.EN -> "Codex"
+                        },
+                        badge = if (claimableCodexCount > 0) "+${claimableCodexCount * 10}💎" else "${profile.claimedCodexIds.size}/5",
+                        onClick = onOpenCodex,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_codex_tile")
+                    )
+                    GlobalFeatureTile(
+                        icon = Icons.Rounded.MilitaryTech,
+                        tint = Color(0xFFD98E04),
+                        label = when (lang) {
+                            AppLanguage.AR -> "البطل"
+                            AppLanguage.FR -> "Héros"
+                            AppLanguage.ES -> "Héroe"
+                            AppLanguage.EN -> "Hero"
+                        },
+                        badge = "Lv.${profile.heroLevel}",
+                        onClick = onOpenHero,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_hero_tile")
+                    )
+                    GlobalFeatureTile(
+                        icon = Icons.Rounded.Shield,
+                        tint = CasbahCobalt,
+                        label = when (lang) {
+                            AppLanguage.AR -> "القبائل"
+                            AppLanguage.FR -> "Clans"
+                            AppLanguage.ES -> "Clanes"
+                            AppLanguage.EN -> "Clans"
+                        },
+                        badge = if (profile.clanName.isNotBlank()) "✓" else "+",
+                        onClick = onOpenClans,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("open_clans_tile")
+                    )
+                }
+            }
+
+            // Endless Survival Citadel Mode Card
+            item {
+                EndlessSurvivalBannerCard(
+                    bestWave = profile.bestEndlessWave,
+                    lang = lang,
+                    onPlayEndless = { onPlayMap(AlgerianMaps.endlessCitadel) }
+                )
             }
 
             item {
@@ -406,3 +505,135 @@ private fun AlgerianMapCard(
         }
     }
 }
+
+@Composable
+private fun GlobalFeatureTile(
+    icon: ImageVector,
+    tint: Color,
+    label: String,
+    badge: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.35f)),
+        tonalElevation = 2.dp,
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = tint.copy(alpha = 0.14f)
+            ) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = tint,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EndlessSurvivalBannerCard(
+    bestWave: Long,
+    lang: AppLanguage,
+    onPlayEndless: () -> Unit
+) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1636)),
+        border = BorderStroke(1.5.dp, HeritageGold.copy(alpha = 0.8f)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("endless_survival_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF28194A), Color(0xFF142B44))
+                    )
+                )
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Whatshot,
+                        contentDescription = null,
+                        tint = HeritageGold,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = when (lang) {
+                            AppLanguage.AR -> "وضع البقاء اللانهائي"
+                            AppLanguage.FR -> "Mode Survie Infinie"
+                            AppLanguage.ES -> "Supervivencia Infinita"
+                            AppLanguage.EN -> "Endless Survival Mode"
+                        },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color.White
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = when (lang) {
+                        AppLanguage.AR -> "موجات لا تنتهي وزعيم كل 3 موجات • أفضل رقم: الموجة $bestWave"
+                        AppLanguage.FR -> "Vagues infinies & Boss chaque 3 vagues • Record : Vague $bestWave"
+                        AppLanguage.ES -> "Oleadas infinitas y Jefes cada 3 • Récord: Oleada $bestWave"
+                        AppLanguage.EN -> "Infinite waves & Boss every 3 waves • Best: Wave $bestWave"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFD7E2F0)
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Button(
+                onClick = onPlayEndless,
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = LightningViolet),
+                modifier = Modifier.testTag("play_endless_button")
+            ) {
+                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = when (lang) {
+                        AppLanguage.AR -> "انطلق"
+                        AppLanguage.FR -> "Jouer"
+                        AppLanguage.ES -> "Jugar"
+                        AppLanguage.EN -> "Play"
+                    },
+                    color = Color.White
+                )
+            }
+        }
+    }
+}
+

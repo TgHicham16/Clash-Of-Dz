@@ -236,7 +236,54 @@ object AlgerianMaps {
         baseRewardGems = 40
     )
 
+    val endlessCitadel = MapConfig(
+        id = "endless",
+        nameAr = "قلعة الصمود اللانهائي",
+        regionAr = "التحدي العالمي • موجات بلا توقف",
+        subtitleAr = "دافع عن القلعة ضد موجات متصاعدة وسجّل أعلى موجة عالمياً",
+        modifierBadgeAr = "موجات لا نهائية • زعيم كل 3 موجات",
+        durationSec = 9999f,
+        enemySpeedMultiplier = 1.04f,
+        enemyHpMultiplier = 1.45f,
+        groundWaypoints = listOf(
+            Point2D(0.50f, 0.04f),
+            Point2D(0.22f, 0.16f),
+            Point2D(0.22f, 0.36f),
+            Point2D(0.78f, 0.42f),
+            Point2D(0.78f, 0.62f),
+            Point2D(0.26f, 0.70f),
+            Point2D(0.50f, 0.78f),
+            Point2D(0.50f, 0.87f)
+        ),
+        airWaypoints = listOf(
+            Point2D(0.50f, 0.04f),
+            Point2D(0.46f, 0.46f),
+            Point2D(0.50f, 0.87f)
+        ),
+        castlePosition = Point2D(0.50f, 0.89f),
+        slots = listOf(
+            DefenseSlot(0, Point2D(0.52f, 0.24f)),
+            DefenseSlot(1, Point2D(0.38f, 0.30f)),
+            DefenseSlot(2, Point2D(0.68f, 0.28f)),
+            DefenseSlot(3, Point2D(0.44f, 0.52f)),
+            DefenseSlot(4, Point2D(0.16f, 0.54f)),
+            DefenseSlot(5, Point2D(0.62f, 0.69f)),
+            DefenseSlot(6, Point2D(0.76f, 0.80f))
+        ),
+        landmarks = listOf(
+            MapLandmark(Point2D(0.12f, 0.10f), LandmarkKind.CASBAH_HOUSE, 1.0f),
+            MapLandmark(Point2D(0.87f, 0.12f), LandmarkKind.ROMAN_COLUMN, 1.05f),
+            MapLandmark(Point2D(0.89f, 0.36f), LandmarkKind.PALM_TREE, 1.0f),
+            MapLandmark(Point2D(0.11f, 0.72f), LandmarkKind.BLUE_ARCH_GATE, 0.95f),
+            MapLandmark(Point2D(0.89f, 0.78f), LandmarkKind.PINE_TREE, 1.0f)
+        ),
+        unlockStarsRequired = 0,
+        baseRewardGold = 90,
+        baseRewardGems = 10,
+        isEndless = true
+    )
+
     val all: List<MapConfig> = listOf(casbah, constantine, timgad, tassili, djurdjura)
 
-    fun byId(id: String): MapConfig = all.firstOrNull { it.id == id } ?: casbah
+    fun byId(id: String): MapConfig = if (id == "endless") endlessCitadel else (all.firstOrNull { it.id == id } ?: casbah)
 }

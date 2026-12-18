@@ -198,6 +198,7 @@ data class AppStrings(
             "constantine" -> "جسور قسنطينة"
             "timgad" -> "قصر تيمقاد"
             "tassili" -> "واحة الطاسيلي"
+            "endless" -> "قلعة الصمود اللانهائي"
             else -> "جبال جرجرة الثلجية"
         }
         AppLanguage.EN -> when (id) {
@@ -205,6 +206,7 @@ data class AppStrings(
             "constantine" -> "Bridges of Constantine"
             "timgad" -> "Timgad Ruins"
             "tassili" -> "Tassili Oasis"
+            "endless" -> "Endless Survival Citadel"
             else -> "Snowy Djurdjura Peaks"
         }
         AppLanguage.FR -> when (id) {
@@ -212,6 +214,7 @@ data class AppStrings(
             "constantine" -> "Ponts de Constantine"
             "timgad" -> "Cité de Timgad"
             "tassili" -> "Oasis du Tassili"
+            "endless" -> "Citadelle Survie Infinie"
             else -> "Monts du Djurdjura"
         }
         AppLanguage.ES -> when (id) {
@@ -219,6 +222,7 @@ data class AppStrings(
             "constantine" -> "Puentes de Constantina"
             "timgad" -> "Ruinas de Timgad"
             "tassili" -> "Oasis de Tassili"
+            "endless" -> "Ciudadela Supervivencia"
             else -> "Montañas de Djurdjura"
         }
     }
@@ -362,9 +366,21 @@ data class AppStrings(
 
     fun ultimateName(skill: UltimateSkillType): String = when (language) {
         AppLanguage.AR -> skill.nameAr
-        AppLanguage.EN -> if (skill == UltimateSkillType.METEOR_SHOWER) "Meteor Shower" else "Deep Freeze"
-        AppLanguage.FR -> if (skill == UltimateSkillType.METEOR_SHOWER) "Pluie de Météores" else "Gel Total"
-        AppLanguage.ES -> if (skill == UltimateSkillType.METEOR_SHOWER) "Lluvia de Meteoros" else "Congelación"
+        AppLanguage.EN -> when (skill) {
+            UltimateSkillType.METEOR_SHOWER -> "Meteor Shower"
+            UltimateSkillType.FREEZE_SCREEN -> "Deep Freeze"
+            UltimateSkillType.NUMIDIAN_CHARGE -> "Numidian Charge"
+        }
+        AppLanguage.FR -> when (skill) {
+            UltimateSkillType.METEOR_SHOWER -> "Pluie de Météores"
+            UltimateSkillType.FREEZE_SCREEN -> "Gel Total"
+            UltimateSkillType.NUMIDIAN_CHARGE -> "Charge Numide"
+        }
+        AppLanguage.ES -> when (skill) {
+            UltimateSkillType.METEOR_SHOWER -> "Lluvia de Meteoros"
+            UltimateSkillType.FREEZE_SCREEN -> "Congelación"
+            UltimateSkillType.NUMIDIAN_CHARGE -> "Carga Númida"
+        }
     }
 
     fun skinName(id: String): String = when (language) {

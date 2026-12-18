@@ -81,6 +81,7 @@ import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalAppStrings
+import com.example.ui.common.LanguageIconPicker
 import com.example.ui.theme.CasbahDeepNavy
 import com.example.ui.theme.EnemyCoralRed
 import com.example.ui.theme.HeritageGold
@@ -235,54 +236,19 @@ fun AuthScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            // Top Bar: 4-Language Switcher + Calm Music Toggle (48dp touch targets)
+            // Top Bar: Single-Icon Language Picker + Calm Music Toggle (48dp touch targets)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = Color(0xC20A1C2E),
-                    border = BorderStroke(1.dp, Color(0x665CD6B0)),
-                    shadowElevation = 6.dp,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        AppLanguage.entries.forEach { lang ->
-                            val isSelected = lang == selectedLanguage
-                            Surface(
-                                onClick = { onSelectLanguage(lang) },
-                                shape = RoundedCornerShape(14.dp),
-                                color = if (isSelected) Color(0xFF22B87F) else Color.Transparent,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .heightIn(min = 48.dp)
-                                    .testTag("auth_lang_${lang.code}")
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier.padding(horizontal = 4.dp)
-                                ) {
-                                    Text(
-                                        text = lang.nativeLabel,
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                        color = if (isSelected) Color(0xFF041D14) else Color(0xFFE7F0F7),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+                LanguageIconPicker(
+                    selectedLanguage = selectedLanguage,
+                    onSelectLanguage = onSelectLanguage,
+                    darkSurface = true,
+                    testTagPrefix = "auth_lang"
+                )
+                Spacer(Modifier.width(8.dp))
 
                 // Calm Soundtrack Toggle Button (48dp target)
                 Surface(

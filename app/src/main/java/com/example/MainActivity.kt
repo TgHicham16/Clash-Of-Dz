@@ -91,6 +91,10 @@ import com.example.security.SecureVault
 import com.example.ui.admin.AdminControlPanelScreen
 import com.example.ui.auth.AuthScreen
 import com.example.ui.battle.BattleScreen
+import com.example.ui.global.ClansHubDialog
+import com.example.ui.global.GlobalLeaderboardDialog
+import com.example.ui.global.HeritageCodexDialog
+import com.example.ui.global.HeroUpgradeDialog
 import com.example.ui.legal.CURRENT_LEGAL_CONSENT_VERSION
 import com.example.ui.legal.LegalConsentScreen
 import com.example.ui.maps.MapsTabScreen
@@ -446,6 +450,9 @@ private fun AuthenticatedClashOfDzApp(
     val friends by playerViewModel.friendsState.collectAsStateWithLifecycle()
     val inspectedFriend by playerViewModel.inspectedFriend.collectAsStateWithLifecycle()
     val loadingFriendWall by playerViewModel.loadingFriendWall.collectAsStateWithLifecycle()
+    val leaderboardState by playerViewModel.leaderboardState.collectAsStateWithLifecycle()
+    val clans by playerViewModel.clansState.collectAsStateWithLifecycle()
+    val clanMembers by playerViewModel.clanMembersState.collectAsStateWithLifecycle()
     val feedback by playerViewModel.feedbackMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -495,6 +502,10 @@ private fun AuthenticatedClashOfDzApp(
     var activeBattleMap by remember { mutableStateOf<MapConfig?>(null) }
     var battleSessionCounter by remember { mutableIntStateOf(0) }
     var showGuideDialog by remember { mutableStateOf(false) }
+    var showLeaderboardDialog by remember { mutableStateOf(false) }
+    var showCodexDialog by remember { mutableStateOf(false) }
+    var showHeroDialog by remember { mutableStateOf(false) }
+    var showClansDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeBattleMap != null) {
         gameMusicPlayer.setBattleMode(activeBattleMap != null)
@@ -584,7 +595,8 @@ private fun AuthenticatedClashOfDzApp(
                             BattleViewModel(
                                 map = battleMap,
                                 cardLevels = cardLevels,
-                                initialShowTips = !profile.tutorialCompleted
+                                initialShowTips = !profile.tutorialCompleted,
+                                heroLevel = profile.heroLevel.toInt()
                             )
                         }
                     }
@@ -595,7 +607,7 @@ private fun AuthenticatedClashOfDzApp(
                     musicEnabled = musicEnabled,
                     onToggleMusic = onToggleMusic,
                     battleSoundEffects = battleSoundEffects,
-                    onBattleFinished = { won, stars, kills, hpPct, gold, gems ->
+                    onBattleFinished = { won, stars, kills, hpPct, gold, gems, waveReached ->
                         playerViewModel.recordBattleResult(
                             profile = profile,
                             mapId = battleMap.id,
@@ -604,7 +616,8 @@ private fun AuthenticatedClashOfDzApp(
                             kills = kills,
                             castleHpPercent = hpPct,
                             rewardGold = gold,
-                            rewardGems = gems
+                            rewardGems = gems,
+                            waveReached = waveReached
                         )
                     },
                     onRescueCastleRequested = { onSuccess ->
@@ -665,6 +678,10 @@ private fun AuthenticatedClashOfDzApp(
                                 },
                                 onOpenGuide = { showGuideDialog = true },
                                 onSkipGuide = { playerViewModel.setTutorialCompleted(true) },
+                                onOpenLeaderboard = { showLeaderboardDialog = true },
+                                onOpenCodex = { showCodexDialog = true },
+                                onOpenHero = { showHeroDialog = true },
+                                onOpenClans = { showClansDialog = true },
                                 modifier = Modifier.padding(innerPadding)
                             )
                         }
@@ -770,7 +787,7 @@ private fun AuthenticatedClashOfDzApp(
                                 onToggleSfx = onToggleSfx,
                                 onSfxVolumeChange = onSfxVolumeChange,
                                 onPreviewSfx = { battleSoundEffects.play(BattleSfxType.TOWER_UPGRADE) },
-                                onUpdateFullProfile = { dName, fName, lName, age, gender, bio, avatarKey, photo ->
+                                onUpdateFullProfile = { dName, fName, lName, age, gender, bio, avatarKey, photo, countryCode ->
                                     playerViewModel.updateFullProfile(
                                         profile = profile,
                                         displayName = dName,
@@ -781,7 +798,8 @@ private fun AuthenticatedClashOfDzApp(
                                         bio = bio,
                                         avatarKey = avatarKey,
                                         customAvatarBase64 = photo,
-                                        strings = strings
+                                        strings = strings,
+                                        countryCode = countryCode
                                     )
                                 },
                                 onTogglePinAchievement = { achId ->
@@ -835,6 +853,46 @@ private fun AuthenticatedClashOfDzApp(
                                 playerViewModel.setTutorialCompleted(true)
                             }
                         }
+                    )
+                }
+
+                if (showLeaderboardDialog) {
+                    GlobalLeaderboardDialog(
+                        profile = profile,
+                        leaderboardState = leaderboardState,
+                        onRefresh = { countryFilter -> playerViewModel.refreshLeaderboard(countryFilter) },
+                        onDismiss = { showLeaderboardDialog = false }
+                    )
+                }
+
+                if (showCodexDialog) {
+                    HeritageCodexDialog(
+                        profile = profile,
+                        onClaimCodex = { entry -> playerViewModel.claimCodexEntry(profile, entry, strings) },
+                        onDismiss = { showCodexDialog = false }
+                    )
+                }
+
+                if (showHeroDialog) {
+                    HeroUpgradeDialog(
+                        profile = profile,
+                        onUpgradeHero = { playerViewModel.upgradeHero(profile, strings) },
+                        onDismiss = { showHeroDialog = false }
+                    )
+                }
+
+                if (showClansDialog) {
+                    ClansHubDialog(
+                        profile = profile,
+                        clans = clans,
+                        members = clanMembers,
+                        onObserveClanMembers = { clanId -> playerViewModel.observeMembersOfClan(clanId) },
+                        onCreateClan = { name, tag, motto, countryCode ->
+                            playerViewModel.createClan(profile, name, tag, motto, countryCode, strings)
+                        },
+                        onJoinClan = { clan -> playerViewModel.joinClan(profile, clan, strings) },
+                        onLeaveClan = { playerViewModel.leaveClan(profile, strings) },
+                        onDismiss = { showClansDialog = false }
                     )
                 }
             }

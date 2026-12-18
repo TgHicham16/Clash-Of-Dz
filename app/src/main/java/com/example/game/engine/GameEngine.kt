@@ -1,5 +1,6 @@
 package com.example.game.engine
 
+import com.example.data.NumidianHeroConfig
 import com.example.game.model.AirdropCrate
 import com.example.game.model.AirdropKind
 import com.example.game.model.BannerEvent
@@ -20,17 +21,21 @@ import kotlin.math.ceil
 
 /**
  * Pure Kotlin real-time simulation engine for Clash of DZ.
- * Accepts discrete [GameCommand] actions so solo waves and future 1v1 PvP opponents share the exact same engine.
+ * Supports both Campaign arenas and Endless Survival Mode, plus Jugurtha's Numidian Hero aura & charge.
  */
 class GameEngine(
     private val map: MapConfig,
-    private val cardLevels: Map<DefenseType, Int> = emptyMap()
+    private val cardLevels: Map<DefenseType, Int> = emptyMap(),
+    private val heroLevel: Int = 1
 ) {
+    private val clampedHeroLevel = heroLevel.coerceIn(1, NumidianHeroConfig.MAX_LEVEL)
     private var nextEntityId = 1
     private var spawnTimerSec = 1.6f
     private var spawnedCount = 0
     private var firstAirdropTriggered = false
     private var secondAirdropTriggered = false
+    private var nextEndlessAirdropSec = 28f
+    private var lastEndlessBossWave = 0
     private var bossSpawned = false
     private var doubleEnergyAnnounced = false
 
@@ -196,6 +201,8 @@ class GameEngine(
         var killsDelta = 0
         var newFreezeSec = state.globalFreezeSec
 
+        var updatedCastleHp = state.castleHp
+
         when (skill) {
             UltimateSkillType.METEOR_SHOWER -> {
                 val surviving = mutableListOf<EnemyEntity>()
@@ -246,19 +253,65 @@ class GameEngine(
                     )
                 )
             }
+            UltimateSkillType.NUMIDIAN_CHARGE -> {
+                // Jugurtha's Cavalry Charge: hero-scaled shockwave + Castle fortification heal
+                val chargeDmg = NumidianHeroConfig.chargeDamage(clampedHeroLevel)
+                val healAmount = (state.maxCastleHp * NumidianHeroConfig.castleHealPercent(clampedHeroLevel) / 100f)
+                    .toInt().coerceAtLeast(10)
+                updatedCastleHp = (state.castleHp + healAmount).coerceAtMost(state.maxCastleHp)
+
+                val surviving = mutableListOf<EnemyEntity>()
+                for (enemy in updatedEnemies) {
+                    val remaining = enemy.hp - chargeDmg
+                    newEffects.add(
+                        VisualEffect(
+                            id = nextEntityId++,
+                            kind = EffectKind.AIRDROP_BURST,
+                            position = enemy.position,
+                            radius = 0.12f,
+                            ttlSec = 0.6f,
+                            maxTtlSec = 0.6f
+                        )
+                    )
+                    if (remaining <= 0f) {
+                        killsDelta++
+                    } else {
+                        surviving.add(
+                            enemy.copy(
+                                hp = remaining,
+                                pathProgress = (enemy.pathProgress - 0.10f).coerceAtLeast(0.02f),
+                                position = samplePath(enemy.flying, (enemy.pathProgress - 0.10f).coerceAtLeast(0.02f)),
+                                hitFlashSec = 0.25f
+                            )
+                        )
+                    }
+                }
+                newEffects.add(
+                    VisualEffect(
+                        id = nextEntityId++,
+                        kind = EffectKind.BUILD_SPARKLE,
+                        position = map.castlePosition,
+                        radius = 0.24f,
+                        ttlSec = 0.85f,
+                        maxTtlSec = 0.85f
+                    )
+                )
+                updatedEnemies = surviving
+            }
         }
 
         state = state.copy(
+            castleHp = updatedCastleHp,
             ultimateCharge = 0f,
             globalFreezeSec = newFreezeSec,
             enemies = updatedEnemies,
             totalKills = state.totalKills + killsDelta,
             ultimateUsedCount = state.ultimateUsedCount + 1,
             effects = state.effects + newEffects,
-            bannerEvent = if (skill == UltimateSkillType.METEOR_SHOWER) {
-                BannerEvent.METEOR_SHOWER
-            } else {
-                BannerEvent.ARENA_FROZEN
+            bannerEvent = when (skill) {
+                UltimateSkillType.METEOR_SHOWER -> BannerEvent.METEOR_SHOWER
+                UltimateSkillType.FREEZE_SCREEN -> BannerEvent.ARENA_FROZEN
+                UltimateSkillType.NUMIDIAN_CHARGE -> BannerEvent.NUMIDIAN_CHARGE
             },
             bannerTtlSec = 2.4f
         )
@@ -332,10 +385,15 @@ class GameEngine(
         val dt = rawDtSec.coerceIn(0.001f, 0.05f)
 
         val newElapsed = state.elapsedSec + dt
-        val newRemaining = (map.durationSec - newElapsed).coerceAtLeast(0f)
-        val doubleEnergy = newRemaining <= 30f
+        val newRemaining = if (map.isEndless) 9999f else (map.durationSec - newElapsed).coerceAtLeast(0f)
+        val waveNumber = if (map.isEndless) {
+            (1 + (newElapsed / 18f).toInt()).coerceAtMost(100)
+        } else {
+            (1 + (newElapsed / 20f).toInt()).coerceAtMost(5)
+        }
+        val doubleEnergy = if (map.isEndless) waveNumber >= 4 else newRemaining <= 30f
         val energyRate = if (doubleEnergy) 1f / 0.95f else 1f / 2.0f
-        var energy = (state.energy + energyRate * dt).coerceAtMost(state.maxEnergy)
+        val energy = (state.energy + energyRate * dt).coerceAtMost(state.maxEnergy)
         val newGlobalFreeze = (state.globalFreezeSec - dt).coerceAtLeast(0f)
 
         var bannerEvt = state.bannerEvent
@@ -347,8 +405,6 @@ class GameEngine(
             bannerEvt = BannerEvent.DOUBLE_ENERGY
             bannerTtl = 3.0f
         }
-
-        val waveNumber = (1 + (newElapsed / 20f).toInt()).coerceAtMost(5)
 
         // Update state timer & energy before wave director spawns
         state = state.copy(
@@ -363,43 +419,61 @@ class GameEngine(
         )
 
         // Solo WaveDirector drives SpawnEnemy commands
-        runWaveDirector(dt, newElapsed, newRemaining)
+        runWaveDirector(dt, newElapsed, newRemaining, waveNumber)
 
         // Tactical Airdrop triggers
-        val progressRatio = newElapsed / map.durationSec
         val currentAirdrops = state.airdrops.mapNotNull { crate ->
             val nextTtl = crate.ttlSec - dt
             if (nextTtl <= 0f) null
             else crate.copy(ttlSec = nextTtl, fallProgress = (crate.fallProgress + dt * 1.4f).coerceAtMost(1f))
         }.toMutableList()
 
-        if (!firstAirdropTriggered && progressRatio >= 0.42f) {
-            firstAirdropTriggered = true
-            currentAirdrops.add(
-                AirdropCrate(
-                    id = nextEntityId++,
-                    position = Point2D(0.50f, 0.44f),
-                    rewardKind = AirdropKind.ENERGY_PACK
+        if (map.isEndless) {
+            if (newElapsed >= nextEndlessAirdropSec) {
+                nextEndlessAirdropSec += 32f
+                val isEnergy = (waveNumber % 2 == 1)
+                currentAirdrops.add(
+                    AirdropCrate(
+                        id = nextEntityId++,
+                        position = if (isEnergy) Point2D(0.50f, 0.44f) else Point2D(0.46f, 0.56f),
+                        rewardKind = if (isEnergy) AirdropKind.ENERGY_PACK else AirdropKind.BOMB_STRIKE
+                    )
                 )
-            )
-            state = state.copy(
-                bannerEvent = BannerEvent.AIRDROP_ENERGY,
-                bannerTtlSec = 2.8f
-            )
-        }
-        if (!secondAirdropTriggered && progressRatio >= 0.74f) {
-            secondAirdropTriggered = true
-            currentAirdrops.add(
-                AirdropCrate(
-                    id = nextEntityId++,
-                    position = Point2D(0.46f, 0.56f),
-                    rewardKind = AirdropKind.BOMB_STRIKE
+                state = state.copy(
+                    bannerEvent = if (isEnergy) BannerEvent.AIRDROP_ENERGY else BannerEvent.AIRDROP_BOMB,
+                    bannerTtlSec = 2.6f
                 )
-            )
-            state = state.copy(
-                bannerEvent = BannerEvent.AIRDROP_BOMB,
-                bannerTtlSec = 2.8f
-            )
+            }
+        } else {
+            val progressRatio = newElapsed / map.durationSec
+            if (!firstAirdropTriggered && progressRatio >= 0.42f) {
+                firstAirdropTriggered = true
+                currentAirdrops.add(
+                    AirdropCrate(
+                        id = nextEntityId++,
+                        position = Point2D(0.50f, 0.44f),
+                        rewardKind = AirdropKind.ENERGY_PACK
+                    )
+                )
+                state = state.copy(
+                    bannerEvent = BannerEvent.AIRDROP_ENERGY,
+                    bannerTtlSec = 2.8f
+                )
+            }
+            if (!secondAirdropTriggered && progressRatio >= 0.74f) {
+                secondAirdropTriggered = true
+                currentAirdrops.add(
+                    AirdropCrate(
+                        id = nextEntityId++,
+                        position = Point2D(0.46f, 0.56f),
+                        rewardKind = AirdropKind.BOMB_STRIKE
+                    )
+                )
+                state = state.copy(
+                    bannerEvent = BannerEvent.AIRDROP_BOMB,
+                    bannerTtlSec = 2.8f
+                )
+            }
         }
 
         // Move enemies along ground or air path
@@ -465,8 +539,9 @@ class GameEngine(
                 if (target != null) {
                     val cardLvl = (cardLevels[def.type] ?: 1).coerceIn(1, 5)
                     val cardMult = 1f + (cardLvl - 1) * 0.10f
+                    val heroAuraMult = 1f + NumidianHeroConfig.passiveTowerBonusPercent(clampedHeroLevel) / 100f
                     val inBattleMult = 1f + (def.level - 1) * 0.35f
-                    val dmg = def.type.baseDamage * cardMult * inBattleMult
+                    val dmg = def.type.baseDamage * cardMult * heroAuraMult * inBattleMult
                     val fireRateMult = 1f - (def.level - 1) * 0.08f
                     cd = (def.type.fireIntervalSec * fireRateMult).coerceAtLeast(0.28f)
                     lastTarget = target.position
@@ -616,7 +691,7 @@ class GameEngine(
         val finalEnemies = enemyMap.values.sortedBy { it.pathProgress }
         val nextPhase = when {
             castleHp <= 0 -> BattlePhase.DEFEAT
-            newRemaining <= 0f && finalEnemies.isEmpty() -> BattlePhase.VICTORY
+            !map.isEndless && newRemaining <= 0f && finalEnemies.isEmpty() -> BattlePhase.VICTORY
             else -> BattlePhase.RUNNING
         }
 
@@ -633,11 +708,19 @@ class GameEngine(
         )
     }
 
-    private fun runWaveDirector(dt: Float, elapsedSec: Float, remainingSec: Float) {
-        if (remainingSec <= 5f) return
+    private fun runWaveDirector(dt: Float, elapsedSec: Float, remainingSec: Float, waveNumber: Int) {
+        if (!map.isEndless && remainingSec <= 5f) return
 
-        // Spawn Boss near start of final 26 seconds
-        if (!bossSpawned && remainingSec <= 26f) {
+        if (map.isEndless) {
+            if (waveNumber >= 3 && waveNumber % 3 == 0 && waveNumber != lastEndlessBossWave) {
+                lastEndlessBossWave = waveNumber
+                dispatch(GameCommand.SpawnEnemy(EnemyType.BOSS))
+                state = state.copy(
+                    bannerEvent = BannerEvent.BOSS_SPAWNED,
+                    bannerTtlSec = 2.8f
+                )
+            }
+        } else if (!bossSpawned && remainingSec <= 26f) {
             bossSpawned = true
             dispatch(GameCommand.SpawnEnemy(EnemyType.BOSS))
             state = state.copy(
@@ -671,11 +754,15 @@ class GameEngine(
         }
         dispatch(GameCommand.SpawnEnemy(enemyType))
 
-        val baseCadence = when {
-            remainingSec <= 30f -> 1.05f
-            elapsedSec >= 45f -> 1.40f
-            elapsedSec >= 20f -> 1.80f
-            else -> 2.20f
+        val baseCadence = if (map.isEndless) {
+            (2.0f - waveNumber * 0.11f).coerceAtLeast(0.72f)
+        } else {
+            when {
+                remainingSec <= 30f -> 1.05f
+                elapsedSec >= 45f -> 1.40f
+                elapsedSec >= 20f -> 1.80f
+                else -> 2.20f
+            }
         }
         spawnTimerSec = baseCadence
     }
@@ -720,6 +807,12 @@ class GameEngine(
     }
 
     fun calculateRewards(): Pair<Int, Int> {
+        if (map.isEndless) {
+            val waves = state.waveNumber.coerceAtLeast(1)
+            val gold = (40 + waves * 28 + state.totalKills * 2).coerceAtMost(450)
+            val gems = (waves * 3).coerceIn(0, 45)
+            return gold to gems
+        }
         val stars = state.calculatedStars
         val won = state.phase == BattlePhase.VICTORY
         val gold = if (won) {

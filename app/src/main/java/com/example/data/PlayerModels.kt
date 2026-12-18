@@ -21,6 +21,12 @@ data class PlayerProfile(
     val bio: String = "",
     val avatarKey: String = "commander",
     val customAvatarBase64: String = "",
+    val countryCode: String = "GL",
+    val heroLevel: Long = 1L,
+    val bestEndlessWave: Long = 0L,
+    val claimedCodexIds: List<String> = emptyList(),
+    val clanId: String = "",
+    val clanName: String = "",
     val pinnedAchievementIds: List<String> = emptyList(),
     val legalConsentVersion: String = "",
     val legalAcceptedAtMs: Long = 0L,
@@ -104,6 +110,10 @@ data class PublicPlayerCard(
     val bio: String = "",
     val avatarKey: String = "commander",
     val customAvatarBase64: String = "",
+    val countryCode: String = "GL",
+    val heroLevel: Long = 1L,
+    val bestEndlessWave: Long = 0L,
+    val clanName: String = "",
     val level: Long = 1L,
     val totalWins: Long = 0L,
     val totalKills: Long = 0L,
@@ -111,6 +121,65 @@ data class PublicPlayerCard(
     val unlockedAchievements: List<String> = emptyList(),
     val pinnedAchievements: List<String> = emptyList(),
     @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+/**
+ * Global / Country leaderboard record stored at /leaderboard/{userId}.
+ */
+@Keep
+@IgnoreExtraProperties
+data class LeaderboardEntry(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val playerTag: String = "",
+    val displayName: String = "",
+    val countryCode: String = "GL",
+    val avatarKey: String = "commander",
+    val level: Long = 1L,
+    val totalStars: Long = 0L,
+    val totalWins: Long = 0L,
+    val bestEndlessWave: Long = 0L,
+    val heroLevel: Long = 1L,
+    val clanName: String = "",
+    val score: Long = 0L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+/**
+ * Global Clan / Guild stored at /clans/{clanId}.
+ */
+@Keep
+@IgnoreExtraProperties
+data class ClanSummary(
+    @DocumentId val id: String = "",
+    val name: String = "",
+    val tag: String = "",
+    val motto: String = "",
+    val countryCode: String = "DZ",
+    val leaderUid: String = "",
+    val leaderName: String = "",
+    val memberCount: Long = 1L,
+    val totalStars: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+/**
+ * Member entry stored at /clans/{clanId}/members/{userId}.
+ */
+@Keep
+@IgnoreExtraProperties
+data class ClanMemberEntry(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val playerTag: String = "",
+    val displayName: String = "",
+    val countryCode: String = "GL",
+    val avatarKey: String = "commander",
+    val role: String = "member", // "leader" or "member"
+    val totalStars: Long = 0L,
+    val bestEndlessWave: Long = 0L,
+    @ServerTimestamp val joinedAt: Timestamp? = null
 )
 
 @Keep

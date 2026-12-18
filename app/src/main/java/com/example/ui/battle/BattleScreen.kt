@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -79,6 +80,7 @@ import com.example.game.model.BannerEvent
 import com.example.game.model.BattlePhase
 import com.example.game.model.DefenseType
 import com.example.game.model.UltimateSkillType
+import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
 import com.example.i18n.LocalAppStrings
 import com.example.ui.theme.AtlasEmerald
@@ -100,7 +102,7 @@ fun BattleScreen(
     musicEnabled: Boolean,
     onToggleMusic: () -> Unit,
     battleSoundEffects: BattleSoundEffects,
-    onBattleFinished: (won: Boolean, stars: Int, kills: Int, castleHpPercent: Int, gold: Int, gems: Int) -> Unit,
+    onBattleFinished: (won: Boolean, stars: Int, kills: Int, castleHpPercent: Int, gold: Int, gems: Int, waveReached: Int) -> Unit,
     onRescueCastleRequested: (onSuccess: () -> Unit) -> Unit,
     onReplayBattle: () -> Unit,
     onExitBattle: () -> Unit
@@ -153,7 +155,8 @@ fun BattleScreen(
                 hud.totalKills,
                 0,
                 uiState.earnedGold,
-                0
+                if (hud.map.isEndless) uiState.earnedGems else 0,
+                hud.waveNumber
             )
         }
     }
@@ -167,7 +170,8 @@ fun BattleScreen(
                 hud.totalKills,
                 hud.castleHpPercent,
                 uiState.earnedGold,
-                uiState.earnedGems
+                uiState.earnedGems,
+                hud.waveNumber
             )
         }
     }
@@ -189,6 +193,8 @@ fun BattleScreen(
             .background(CasbahDeepNavy)
     ) {
         BattleTopHud(
+            isEndless = hud.map.isEndless,
+            waveNumber = hud.waveNumber,
             remainingSecInt = hud.remainingSecInt,
             doubleEnergy = hud.doubleEnergyActive,
             castleHp = hud.castleHp,
@@ -364,15 +370,37 @@ fun BattleScreen(
 
                     Spacer(Modifier.height(14.dp))
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val earned = hud.calculatedStars
-                        for (i in 1..3) {
-                            Icon(
-                                imageVector = Icons.Rounded.Star,
-                                contentDescription = "${strings.statStars} $i",
-                                tint = if (i <= earned) HeritageGold else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                                modifier = Modifier.size(44.dp)
+                    if (hud.map.isEndless) {
+                        val endlessWaveBanner = when (strings.language) {
+                            AppLanguage.AR -> "صمدت حتى الموجة ${hud.waveNumber}!"
+                            AppLanguage.FR -> "Vague ${hud.waveNumber} atteinte !"
+                            AppLanguage.ES -> "¡Oleada ${hud.waveNumber} alcanzada!"
+                            AppLanguage.EN -> "Reached Wave ${hud.waveNumber}!"
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = HeritageGold.copy(alpha = 0.18f),
+                            border = BorderStroke(1.dp, HeritageGold)
+                        ) {
+                            Text(
+                                text = "∞ $endlessWaveBanner",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = HeritageGold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                             )
+                        }
+                    } else {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val earned = hud.calculatedStars
+                            for (i in 1..3) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Star,
+                                    contentDescription = "${strings.statStars} $i",
+                                    tint = if (i <= earned) HeritageGold else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                                    modifier = Modifier.size(44.dp)
+                                )
+                            }
                         }
                     }
 
@@ -387,11 +415,23 @@ fun BattleScreen(
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
                         ResultStatChip(strings.statKills, "${hud.totalKills}")
-                        ResultStatChip(strings.statCastleHp, "${hud.castleHpPercent}%")
+                        if (hud.map.isEndless) {
+                            ResultStatChip(
+                                when (strings.language) {
+                                    AppLanguage.AR -> "الموجة"
+                                    AppLanguage.FR -> "Vague"
+                                    AppLanguage.ES -> "Oleada"
+                                    AppLanguage.EN -> "Wave"
+                                },
+                                "${hud.waveNumber}"
+                            )
+                        } else {
+                            ResultStatChip(strings.statCastleHp, "${hud.castleHpPercent}%")
+                        }
                         if (uiState.earnedGold > 0) {
                             ResultStatChip(strings.statGold, "+${uiState.earnedGold}")
                         }
-                        if (isVictory && uiState.earnedGems > 0) {
+                        if ((isVictory || hud.map.isEndless) && uiState.earnedGems > 0) {
                             ResultStatChip(strings.statGems, "+${uiState.earnedGems}")
                         }
                     }
@@ -465,6 +505,12 @@ private fun bannerTextFor(event: BannerEvent, strings: AppStrings): String = whe
     BannerEvent.METEOR_SHOWER -> strings.bannerMeteorShower
     BannerEvent.ARENA_FROZEN -> strings.bannerArenaFrozen
     BannerEvent.CASTLE_RESCUED -> strings.bannerCastleRescued
+    BannerEvent.NUMIDIAN_CHARGE -> when (strings.language) {
+        AppLanguage.AR -> "⚔️ هجوم فرسان نوميديا! تراجع الأعداء وتعافي القلعة!"
+        AppLanguage.FR -> "⚔️ Charge Numide ! Ennemis repoussés et Citadelle soignée !"
+        AppLanguage.ES -> "⚔️ ¡Carga Númida! ¡Enemigos repelidos y Ciudadela curada!"
+        AppLanguage.EN -> "⚔️ Numidian Cavalry Charge! Enemies pushed back & Castle healed!"
+    }
 }
 
 @Composable
@@ -485,6 +531,8 @@ private fun ResultStatChip(label: String, value: String) {
 
 @Composable
 private fun BattleTopHud(
+    isEndless: Boolean,
+    waveNumber: Int,
     remainingSecInt: Int,
     doubleEnergy: Boolean,
     castleHp: Int,
@@ -500,7 +548,7 @@ private fun BattleTopHud(
     val strings = LocalAppStrings.current
     val mins = remainingSecInt / 60
     val secs = remainingSecInt % 60
-    val timeFormatted = "%d:%02d".format(mins, secs)
+    val timeFormatted = if (isEndless) "∞ W$waveNumber" else "%d:%02d".format(mins, secs)
 
     Surface(
         color = CasbahDeepNavy,
@@ -517,7 +565,11 @@ private fun BattleTopHud(
         ) {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (doubleEnergy) EnemyCoralRed else Color(0xFF1A3A57)
+                color = when {
+                    isEndless -> Color(0xFF4A2574)
+                    doubleEnergy -> EnemyCoralRed
+                    else -> Color(0xFF1A3A57)
+                }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
@@ -525,9 +577,9 @@ private fun BattleTopHud(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Timer,
+                        imageVector = if (isEndless) Icons.Rounded.Whatshot else Icons.Rounded.Timer,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = if (isEndless) HeritageGold else Color.White,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
@@ -813,10 +865,25 @@ private fun BattleBottomDeck(
                 }
 
                 val ultReady = ultimateChargeInt >= 100
-                val ultColor = if (selectedUltimate == UltimateSkillType.METEOR_SHOWER) {
-                    Color(0xFFE65100)
-                } else {
-                    FrostCyan
+                val ultColor = when (selectedUltimate) {
+                    UltimateSkillType.METEOR_SHOWER -> Color(0xFFE65100)
+                    UltimateSkillType.FREEZE_SCREEN -> FrostCyan
+                    UltimateSkillType.NUMIDIAN_CHARGE -> Color(0xFFC98A14)
+                }
+                val ultIcon = when (selectedUltimate) {
+                    UltimateSkillType.METEOR_SHOWER -> Icons.Rounded.Whatshot
+                    UltimateSkillType.FREEZE_SCREEN -> Icons.Rounded.AcUnit
+                    UltimateSkillType.NUMIDIAN_CHARGE -> Icons.Rounded.MilitaryTech
+                }
+                val ultShortLabel = when (selectedUltimate) {
+                    UltimateSkillType.METEOR_SHOWER -> strings.meteorShort
+                    UltimateSkillType.FREEZE_SCREEN -> strings.freezeShort
+                    UltimateSkillType.NUMIDIAN_CHARGE -> when (strings.language) {
+                        AppLanguage.AR -> "البطل"
+                        AppLanguage.FR -> "Héros"
+                        AppLanguage.ES -> "Héroe"
+                        AppLanguage.EN -> "Hero"
+                    }
                 }
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -838,11 +905,7 @@ private fun BattleBottomDeck(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                imageVector = if (selectedUltimate == UltimateSkillType.METEOR_SHOWER) {
-                                    Icons.Rounded.Whatshot
-                                } else {
-                                    Icons.Rounded.AcUnit
-                                },
+                                imageVector = ultIcon,
                                 contentDescription = strings.ultimateName(selectedUltimate),
                                 tint = if (ultReady) Color.White else Color(0xFF8AA5BA),
                                 modifier = Modifier.size(22.dp)
@@ -864,7 +927,7 @@ private fun BattleBottomDeck(
                             .testTag("switch_ultimate_button")
                     ) {
                         Text(
-                            text = if (selectedUltimate == UltimateSkillType.METEOR_SHOWER) strings.meteorShort else strings.freezeShort,
+                            text = ultShortLabel,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFFCDE6F7),
                             fontSize = 10.sp,

@@ -18,7 +18,7 @@
     <string name="victory_title">انتصار ساحق!</string>
     <string name="defeat_title">سقطت القلعة!</string>
     <string name="rescue_castle">إنقاذ القلعة (20 جوهرة)</string>
-    <!-- Official Google AdMob Test IDs: replace with your live AdMob App ID & Rewarded Ad Unit ID before Google Play release -->
-    <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
-    <string name="admob_rewarded_unit_id" translatable="false">ca-app-pub-3940256099942544/5224354917</string>
+    <!-- Live AdMob App ID & Rewarded Ad Unit ID configured for release builds -->
+    <string name="admob_app_id" translatable="false">ca-app-pub-9152430115614420~9317507145</string>
+    <string name="admob_rewarded_unit_id" translatable="false">ca-app-pub-9152430115614420/6282957728</string>
 </resources>
