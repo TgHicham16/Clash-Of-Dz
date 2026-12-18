@@ -2,6 +2,7 @@ package com.example.data
 
 import android.content.Context
 import com.example.R
+import com.example.billing.VerifiedGemPurchase
 import com.example.security.MaskedWallet
 import com.example.security.SecureVault
 import com.google.firebase.Firebase
@@ -105,11 +106,44 @@ class PlayerRepository(
         )
     }
 
-    suspend fun ensureProfileExists(defaultName: String?): Result<Unit> {
+    fun observeFriends(userId: String): Flow<List<FriendEntry>> = flow {
+        require(userId.isNotBlank()) { "User ID must not be blank" }
+        val path = "users/$userId/friends"
+        emitAll(
+            db.collection("users").document(userId).collection("friends")
+                .orderBy("addedAt", Query.Direction.DESCENDING)
+                .limit(50)
+                .snapshots()
+                .map { snapshot ->
+                    snapshot.toObjects(
+                        FriendEntry::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val exceptionToLog = firestoreError ?: (error as? Exception)
+                    if (exceptionToLog != null && auth.currentUser?.uid == userId) {
+                        handleFirestoreError(exceptionToLog, OperationType.LIST, path)
+                    }
+                    throw error
+                }
+        )
+    }
+
+    suspend fun ensureProfileExists(
+        defaultName: String?,
+        legalConsentVersion: String = "",
+        legalAcceptedAtMs: Long = 0L
+    ): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
             val userEmail = (auth.currentUser?.email ?: "").trim().lowercase().take(120)
+            val playerTag = generateDeterministicPlayerTag(uid)
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
             val existing = docRef.get().await()
@@ -132,8 +166,18 @@ class PlayerRepository(
                 val payload = mapOf(
                     "userId" to uid,
                     "email" to userEmail,
+                    "playerTag" to playerTag,
                     "displayName" to safeName,
+                    "firstName" to "",
+                    "lastName" to "",
+                    "age" to 0L,
+                    "gender" to "unspecified",
+                    "bio" to "",
                     "avatarKey" to "commander",
+                    "customAvatarBase64" to "",
+                    "pinnedAchievementIds" to emptyList<String>(),
+                    "legalConsentVersion" to legalConsentVersion.take(20),
+                    "legalAcceptedAtMs" to legalAcceptedAtMs.coerceAtLeast(0L),
                     "gems" to 120L,
                     "gold" to 250L,
                     "xp" to 0L,
@@ -161,6 +205,10 @@ class PlayerRepository(
                     "dailyUpgrades" to 0L,
                     "dailyResetDayKey" to today,
                     "claimedMissionIds" to emptyList<String>(),
+                    "dailyAdsWatched" to 0L,
+                    "lastRewardedAdAtMs" to 0L,
+                    "lastPurchaseOrderId" to "",
+                    "totalPurchasedGems" to 0L,
                     "encryptedVault" to encryptedVault,
                     "vaultSeal" to vaultSeal,
                     "accountStatus" to "active",
@@ -170,16 +218,42 @@ class PlayerRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 docRef.set(payload).await()
+                val createdProfile = PlayerProfile(
+                    id = uid,
+                    userId = uid,
+                    email = userEmail,
+                    playerTag = playerTag,
+                    displayName = safeName
+                )
+                syncPublicProfileBestEffort(createdProfile, 0)
             } else {
-                val existingEmail = existing.getString("email").orEmpty()
                 val existingStatus = existing.getString("accountStatus").orEmpty()
-                if (existingEmail.isBlank() && userEmail.isNotBlank() && existingStatus != "banned") {
-                    docRef.update(
-                        mapOf(
-                            "email" to userEmail,
-                            "updatedAt" to FieldValue.serverTimestamp()
+                if (existingStatus != "banned") {
+                    val patch = mutableMapOf<String, Any>()
+                    if (existing.getString("email").orEmpty().isBlank() && userEmail.isNotBlank()) {
+                        patch["email"] = userEmail
+                    }
+                    if (existing.getString("playerTag").orEmpty().isBlank()) {
+                        patch["playerTag"] = playerTag
+                    }
+                    if (legalConsentVersion.isNotBlank() && existing.getString("legalConsentVersion").orEmpty() != legalConsentVersion) {
+                        patch["legalConsentVersion"] = legalConsentVersion.take(20)
+                        patch["legalAcceptedAtMs"] = legalAcceptedAtMs.coerceAtLeast(1L)
+                    }
+                    if (patch.isNotEmpty()) {
+                        patch["updatedAt"] = FieldValue.serverTimestamp()
+                        docRef.update(patch).await()
+                    }
+                    val currentObj = existing.toObject(PlayerProfile::class.java)
+                    if (currentObj != null) {
+                        syncPublicProfileBestEffort(
+                            currentObj.copy(
+                                userId = uid,
+                                playerTag = currentObj.playerTag.ifBlank { playerTag }
+                            ),
+                            0
                         )
-                    ).await()
+                    }
                 }
             }
             Result.success(Unit)
@@ -191,17 +265,80 @@ class PlayerRepository(
         }
     }
 
+    private suspend fun syncPublicProfileBestEffort(profile: PlayerProfile, friendCount: Int) {
+        val uid = auth.currentUser?.uid ?: return
+        val tag = profile.playerTag.ifBlank { generateDeterministicPlayerTag(uid) }
+        val unlocked = unlockedAchievementIdsFor(profile, friendCount).take(16)
+        val pinned = profile.pinnedAchievementIds.filter { it in unlocked }.take(4)
+        val safeAge = if (profile.age in 10L..99L) profile.age else 0L
+        val safeGender = if (profile.gender in setOf("unspecified", "male", "female")) profile.gender else "unspecified"
+        val publicPayload = mapOf(
+            "userId" to uid,
+            "playerTag" to tag,
+            "displayName" to profile.displayName.trim().ifEmpty { "Commander DZ" }.take(30),
+            "firstName" to profile.firstName.trim().take(30),
+            "lastName" to profile.lastName.trim().take(30),
+            "age" to safeAge,
+            "gender" to safeGender,
+            "bio" to profile.bio.trim().take(80),
+            "avatarKey" to profile.avatarKey.trim().ifEmpty { "commander" }.take(32),
+            "customAvatarBase64" to profile.customAvatarBase64.take(45000),
+            "level" to profile.level.coerceIn(1L, 100L),
+            "totalWins" to profile.totalWins.coerceIn(0L, 1_000_000L),
+            "totalKills" to profile.totalKills.coerceIn(0L, 10_000_000L),
+            "totalStars" to profile.totalStars.coerceIn(0L, 15L),
+            "unlockedAchievements" to unlocked,
+            "pinnedAchievements" to pinned,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        runCatching {
+            db.collection("public_profiles").document(tag).set(publicPayload).await()
+        }
+    }
+
     suspend fun updateProfileIdentity(
         profile: PlayerProfile,
         displayName: String,
         avatarKey: String
+    ): Result<Unit> = updateFullProfile(
+        profile = profile,
+        displayName = displayName,
+        firstName = profile.firstName,
+        lastName = profile.lastName,
+        age = profile.age,
+        gender = profile.gender,
+        bio = profile.bio,
+        avatarKey = avatarKey,
+        customAvatarBase64 = profile.customAvatarBase64,
+        friendCount = 0
+    )
+
+    suspend fun updateFullProfile(
+        profile: PlayerProfile,
+        displayName: String,
+        firstName: String,
+        lastName: String,
+        age: Long,
+        gender: String,
+        bio: String,
+        avatarKey: String,
+        customAvatarBase64: String,
+        friendCount: Int
     ): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
             val cleanName = displayName.trim().take(30)
             require(cleanName.isNotEmpty()) { "Invalid name." }
+            val cleanFirst = firstName.trim().take(30)
+            val cleanLast = lastName.trim().take(30)
+            val safeAge = if (age in 10L..99L) age else 0L
+            val safeGender = if (gender in setOf("unspecified", "male", "female")) gender else "unspecified"
+            val cleanBio = bio.trim().take(80)
             val safeAvatar = avatarKey.trim().take(32).ifEmpty { "commander" }
+            val safePhoto = customAvatarBase64.take(45000)
+            val tag = profile.playerTag.ifBlank { generateDeterministicPlayerTag(uid) }
+
             val (encryptedVault, vaultSeal) = SecureVault.sealPlayerSnapshot(
                 userId = uid,
                 displayName = cleanName,
@@ -218,18 +355,188 @@ class PlayerRepository(
             docPath = docRef.path
             docRef.update(
                 mapOf(
+                    "playerTag" to tag,
                     "displayName" to cleanName,
+                    "firstName" to cleanFirst,
+                    "lastName" to cleanLast,
+                    "age" to safeAge,
+                    "gender" to safeGender,
+                    "bio" to cleanBio,
                     "avatarKey" to safeAvatar,
+                    "customAvatarBase64" to safePhoto,
                     "encryptedVault" to encryptedVault,
                     "vaultSeal" to vaultSeal,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+
+            syncPublicProfileBestEffort(
+                profile.copy(
+                    playerTag = tag,
+                    displayName = cleanName,
+                    firstName = cleanFirst,
+                    lastName = cleanLast,
+                    age = safeAge,
+                    gender = safeGender,
+                    bio = cleanBio,
+                    avatarKey = safeAvatar,
+                    customAvatarBase64 = safePhoto
+                ),
+                friendCount
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun togglePinnedAchievement(
+        profile: PlayerProfile,
+        achievementId: String,
+        friendCount: Int
+    ): Result<Boolean> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val unlocked = unlockedAchievementIdsFor(profile, friendCount)
+            require(achievementId in unlocked) { "Achievement not yet unlocked." }
+
+            val currentPinned = profile.pinnedAchievementIds.filter { it in unlocked }.toMutableList()
+            val nowPinned: Boolean
+            if (achievementId in currentPinned) {
+                currentPinned.remove(achievementId)
+                nowPinned = false
+            } else {
+                require(currentPinned.size < 4) { "Maximum 4 achievements can be pinned on your wall." }
+                currentPinned.add(achievementId)
+                nowPinned = true
+            }
+
+            val docRef = db.collection("users").document(uid)
+            docPath = docRef.path
+            docRef.update(
+                mapOf(
+                    "pinnedAchievementIds" to currentPinned,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            syncPublicProfileBestEffort(profile.copy(pinnedAchievementIds = currentPinned), friendCount)
+            Result.success(nowPinned)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun addFriendByTag(
+        myProfile: PlayerProfile,
+        rawFriendTag: String,
+        currentFriendCount: Int
+    ): Result<PublicPlayerCard> {
+        var docPath = "public_profiles"
+        return try {
+            val uid = requireUserId()
+            val cleaned = rawFriendTag.trim().uppercase(Locale.US).let { raw ->
+                if (raw.startsWith("DZ-")) raw else if (raw.length == 6) "DZ-$raw" else raw
+            }
+            require(Regex("^DZ-[A-Z0-9]{6}$").matches(cleaned)) { "INVALID_TAG" }
+            val myTag = myProfile.resolvedPlayerTag
+            require(cleaned != myTag) { "SELF_ADD" }
+
+            val targetRef = db.collection("public_profiles").document(cleaned)
+            docPath = targetRef.path
+            val snap = targetRef.get().await()
+            val card = snap.toObject(
+                PublicPlayerCard::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ) ?: throw IllegalStateException("PLAYER_NOT_FOUND")
+            require(card.userId.isNotBlank() && card.userId != uid) { "SELF_ADD" }
+
+            val friendRef = db.collection("users").document(uid)
+                .collection("friends").document(cleaned)
+            docPath = friendRef.path
+            friendRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "friendTag" to cleaned,
+                    "friendUserId" to card.userId,
+                    "friendDisplayName" to card.displayName.ifBlank { cleaned }.take(30),
+                    "friendAvatarKey" to card.avatarKey.ifBlank { "commander" }.take(32),
+                    "addedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            syncPublicProfileBestEffort(myProfile, currentFriendCount + 1)
+            Result.success(card)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun removeFriend(friendTag: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}/friends/$friendTag"
+        return try {
+            val uid = requireUserId()
+            val ref = db.collection("users").document(uid).collection("friends").document(friendTag)
+            docPath = ref.path
+            ref.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchPublicPlayerCard(playerTag: String): Result<PublicPlayerCard?> {
+        val docPath = "public_profiles/$playerTag"
+        return try {
+            requireUserId()
+            val snap = db.collection("public_profiles").document(playerTag).get().await()
+            val card = if (snap.exists()) {
+                snap.toObject(
+                    PublicPlayerCard::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                )
+            } else {
+                null
+            }
+            Result.success(card)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteOwnAccountData(playerTag: String): Result<Unit> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            if (Regex("^DZ-[A-Z0-9]{6}$").matches(playerTag)) {
+                runCatching {
+                    db.collection("public_profiles").document(playerTag).delete().await()
+                }
+            }
+            val userRef = db.collection("users").document(uid)
+            docPath = userRef.path
+            userRef.delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, docPath)
             Result.failure(e)
         }
     }
@@ -350,6 +657,22 @@ class PlayerRepository(
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+
+            syncPublicProfileBestEffort(
+                profile.copy(
+                    xp = newXp,
+                    level = newLevel,
+                    totalWins = (profile.totalWins + if (won) 1L else 0L).coerceAtMost(1_000_000L),
+                    totalKills = (profile.totalKills + safeKills).coerceAtMost(10_000_000L),
+                    totalStars = newTotalStars,
+                    casbahStars = newCasbah,
+                    constantineStars = newConstantine,
+                    timgadStars = newTimgad,
+                    tassiliStars = newTassili,
+                    djurdjuraStars = newDjurdjura
+                ),
+                0
+            )
 
             Result.success(Unit)
         } catch (e: CancellationException) {
@@ -715,6 +1038,142 @@ class PlayerRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimRewardedAdReward(
+        profile: PlayerProfile,
+        rewardGems: Long = 15L,
+        maxDailyAds: Int = 5,
+        cooldownMs: Long = 30_000L
+    ): Result<Long> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val wallet = MaskedWallet.of(profile.gold, profile.gems)
+            check(wallet.isIntact) { "Currency integrity check failed." }
+
+            val today = todayKey()
+            val sameDay = profile.dailyResetDayKey == today
+            val watchedToday = if (sameDay) profile.dailyAdsWatched else 0L
+            require(watchedToday < maxDailyAds.toLong()) { "Daily rewarded ad limit reached." }
+
+            val nowMs = System.currentTimeMillis()
+            val elapsedMs = nowMs - profile.lastRewardedAdAtMs
+            require(profile.lastRewardedAdAtMs == 0L || elapsedMs >= cooldownMs) {
+                "Please wait a moment before watching another ad."
+            }
+
+            val safeGems = rewardGems.coerceIn(1L, 30L)
+            val newGems = (wallet.gems + safeGems).coerceAtMost(1_000_000L)
+            val nextWatched = (watchedToday + 1L).coerceAtMost(maxDailyAds.toLong())
+
+            val (encryptedVault, vaultSeal) = SecureVault.sealPlayerSnapshot(
+                userId = uid,
+                displayName = profile.displayName,
+                gold = wallet.gold,
+                gems = newGems,
+                totalStars = profile.totalStars,
+                archerLvl = profile.archerCardLevel,
+                cannonLvl = profile.cannonCardLevel,
+                frostLvl = profile.frostCardLevel,
+                lightningLvl = profile.lightningCardLevel,
+                equippedSkin = profile.equippedSkin
+            )
+
+            val updates = mutableMapOf<String, Any>(
+                "gems" to newGems,
+                "dailyAdsWatched" to nextWatched,
+                "lastRewardedAdAtMs" to nowMs,
+                "dailyResetDayKey" to today,
+                "encryptedVault" to encryptedVault,
+                "vaultSeal" to vaultSeal,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (!sameDay) {
+                updates["dailyKills"] = 0L
+                updates["dailyWins"] = 0L
+                updates["dailyUpgrades"] = 0L
+                updates["claimedMissionIds"] = emptyList<String>()
+            }
+
+            val userRef = db.collection("users").document(uid)
+            docPath = userRef.path
+            userRef.update(updates).await()
+            Result.success(safeGems)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun creditGooglePlayGemPurchase(
+        profile: PlayerProfile,
+        purchase: VerifiedGemPurchase
+    ): Result<Long> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val wallet = MaskedWallet.of(profile.gold, profile.gems)
+            check(wallet.isIntact) { "Currency integrity check failed." }
+
+            val validPacks = setOf(80L, 250L, 650L, 1500L)
+            require(purchase.pack.gems in validPacks) { "Unsupported gem pack." }
+            require(purchase.orderId.length in 4..80) { "Invalid Google Play order ID." }
+            require(purchase.orderId != profile.lastPurchaseOrderId) { "Purchase already credited." }
+
+            val newGems = (wallet.gems + purchase.pack.gems).coerceAtMost(1_000_000L)
+            val newTotalPurchased = (profile.totalPurchasedGems + purchase.pack.gems).coerceAtMost(10_000_000L)
+
+            val (encryptedVault, vaultSeal) = SecureVault.sealPlayerSnapshot(
+                userId = uid,
+                displayName = profile.displayName,
+                gold = wallet.gold,
+                gems = newGems,
+                totalStars = profile.totalStars,
+                archerLvl = profile.archerCardLevel,
+                cannonLvl = profile.cannonCardLevel,
+                frostLvl = profile.frostCardLevel,
+                lightningLvl = profile.lightningCardLevel,
+                equippedSkin = profile.equippedSkin
+            )
+
+            val userRef = db.collection("users").document(uid)
+            docPath = userRef.path
+            userRef.update(
+                mapOf(
+                    "gems" to newGems,
+                    "lastPurchaseOrderId" to purchase.orderId,
+                    "totalPurchasedGems" to newTotalPurchased,
+                    "encryptedVault" to encryptedVault,
+                    "vaultSeal" to vaultSeal,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            val receiptId = "gp_${purchase.purchaseTokenHash.take(28)}"
+            val receiptRef = userRef.collection("purchases").document(receiptId)
+            docPath = receiptRef.path
+            receiptRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "orderId" to purchase.orderId,
+                    "productId" to purchase.pack.productId,
+                    "purchaseTokenHash" to purchase.purchaseTokenHash,
+                    "gemsGranted" to purchase.pack.gems,
+                    "provider" to "google_play",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+
+            Result.success(purchase.pack.gems)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
             Result.failure(e)
         }
     }

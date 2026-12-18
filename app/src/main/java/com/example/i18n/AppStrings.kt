@@ -4,16 +4,48 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.example.game.model.DefenseType
 import com.example.game.model.UltimateSkillType
+import java.util.Locale
 
 enum class AppLanguage(val code: String, val nativeLabel: String, val isRtl: Boolean) {
-    AR("ar", "العربية", true),
     EN("en", "English", false),
     FR("fr", "Français", false),
+    AR("ar", "العربية", true),
     ES("es", "Español", false);
 
     companion object {
+        private val FRANCOPHONE_COUNTRIES = setOf(
+            "FR", "BE", "CH", "LU", "MC", "SN", "CI", "CM", "ML", "BF", "NE", "TG", "BJ", "GA", "CG", "CD", "MG", "HT", "RE"
+        )
+        private val ARAB_COUNTRIES = setOf(
+            "DZ", "MA", "TN", "EG", "SA", "AE", "QA", "KW", "BH", "OM", "JO", "LB", "IQ", "LY", "SD", "YE", "SY", "PS", "MR"
+        )
+        private val HISPANOPHONE_COUNTRIES = setOf(
+            "ES", "MX", "AR", "CO", "PE", "CL", "VE", "EC", "GT", "CU", "BO", "DO", "HN", "PY", "SV", "NI", "CR", "PA", "UY"
+        )
+
         fun fromCode(code: String?): AppLanguage =
-            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: AR
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: EN
+
+        /**
+         * Detects the player's language from device locale & country, defaulting to English (EN).
+         * E.g. France -> FR, Spain/LatAm -> ES, Algeria/Arab countries -> AR, others -> EN.
+         */
+        fun detectFromDeviceLocale(locale: Locale = Locale.getDefault()): AppLanguage {
+            val lang = locale.language.lowercase(Locale.US)
+            when {
+                lang.startsWith("fr") -> return FR
+                lang.startsWith("ar") -> return AR
+                lang.startsWith("es") -> return ES
+                lang.startsWith("en") -> return EN
+            }
+            val country = locale.country.uppercase(Locale.US)
+            return when {
+                country in FRANCOPHONE_COUNTRIES -> FR
+                country in ARAB_COUNTRIES -> AR
+                country in HISPANOPHONE_COUNTRIES -> ES
+                else -> EN
+            }
+        }
     }
 }
 

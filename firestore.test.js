@@ -159,6 +159,74 @@ test("Authenticated player: valid profile create & 5 gameplay actions succeed, c
       updatedAt: now,
     })
   );
+
+  // Valid rewarded Google Ad gem payout (+15 gems, dailyAdsWatched = 1) succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      gems: 160,
+      dailyAdsWatched: 1,
+      lastRewardedAdAtMs: Date.now() - 1000,
+      dailyResetDayKey: "2026-12-17",
+      encryptedVault: "AD_AES_VAULT",
+      vaultSeal: "AD_HMAC_SEAL",
+      updatedAt: now,
+    })
+  );
+
+  // Exceeding daily rewarded ad cap (dailyAdsWatched > 5) is rejected by server rules
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      gems: 175,
+      dailyAdsWatched: 6,
+      lastRewardedAdAtMs: Date.now() - 500,
+      updatedAt: now,
+    })
+  );
+
+  // Valid Google Play Gem Pack purchase (+250 gems + unique orderId + immutable receipt) succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      gems: 410,
+      lastPurchaseOrderId: "GPA.3311-2200-4455-99881",
+      totalPurchasedGems: 250,
+      encryptedVault: "IAP_AES_VAULT",
+      vaultSeal: "IAP_HMAC_SEAL",
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("purchases").doc("gp_hash1234567890").set({
+      userId: ALICE_UID,
+      orderId: "GPA.3311-2200-4455-99881",
+      productId: "clashofdz_gems_250",
+      purchaseTokenHash: "abcdef1234567890abcdef123456",
+      gemsGranted: 250,
+      provider: "google_play",
+      createdAt: now,
+    })
+  );
+
+  // Replaying the exact same orderId or faking an unsupported pack size (+9999) is rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      gems: 660,
+      lastPurchaseOrderId: "GPA.3311-2200-4455-99881",
+      totalPurchasedGems: 500,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      gems: 10409,
+      lastPurchaseOrderId: "GPA.FAKE-9999",
+      totalPurchasedGems: 10249,
+      updatedAt: now,
+    })
+  );
+  // Purchase audit receipts are strictly immutable (cannot edit or delete)
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("purchases").doc("gp_hash1234567890").delete()
+  );
 });
 
 test("Anti-cheat currency guards: reject hacked starting gems/gold, currency inflation, and level jumps", async () => {
@@ -296,3 +364,189 @@ test("Owner & delegated Admin RBAC: owner assigns admin, both scan/moderate acco
   await assertSucceeds(ownerDb.collection("admins").doc(ADMIN_EMAIL).delete());
   await assertFails(adminDb.collection("users").get());
 });
+
+test("Maintenance Mode (appConfig/status): public read of status doc only, Owner-only validated writes", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ALICE_EMAIL, email_verified: true }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const ownerDb = testEnv.authenticatedContext(OWNER_UID, { email: OWNER_EMAIL, email_verified: true }).firestore();
+  const now = new Date(Date.now() - 1000);
+
+  // Assign Karim as delegated admin to verify even delegated admins CANNOT toggle maintenance mode
+  await assertSucceeds(
+    ownerDb.collection("admins").doc(ADMIN_EMAIL).set({
+      email: ADMIN_EMAIL,
+      displayName: "Karim Moderator",
+      role: "admin",
+      addedByEmail: OWNER_EMAIL,
+      createdAt: now,
+    })
+  );
+
+  // Owner can enable maintenance mode with valid localized messages
+  await assertSucceeds(
+    ownerDb.collection("appConfig").doc("status").set({
+      enabled: true,
+      updatedAt: now,
+      updatedByEmail: OWNER_EMAIL,
+      message_ar: "صيانة سريعة لتحسين الخوادم",
+      message_en: "Quick server upgrade in progress",
+    })
+  );
+
+  // Everyone (even unauthenticated) can read appConfig/status
+  await assertSucceeds(unauthDb.collection("appConfig").doc("status").get());
+  await assertSucceeds(aliceDb.collection("appConfig").doc("status").get());
+
+  // Nobody can list appConfig or read arbitrary other doc IDs
+  await assertFails(unauthDb.collection("appConfig").get());
+  await assertFails(aliceDb.collection("appConfig").doc("secret").get());
+
+  // Regular player & delegated admin CANNOT modify maintenance status
+  await assertFails(
+    aliceDb.collection("appConfig").doc("status").set({
+      enabled: false,
+      updatedAt: now,
+      updatedByEmail: ALICE_EMAIL,
+    })
+  );
+  await assertFails(
+    adminDb.collection("appConfig").doc("status").set({
+      enabled: false,
+      updatedAt: now,
+      updatedByEmail: ADMIN_EMAIL,
+    })
+  );
+
+  // Owner writes with spoofed email, extra rogue fields, or message > 300 chars are rejected
+  await assertFails(
+    ownerDb.collection("appConfig").doc("status").set({
+      enabled: true,
+      updatedAt: now,
+      updatedByEmail: "spoofed@example.com",
+    })
+  );
+  await assertFails(
+    ownerDb.collection("appConfig").doc("status").set({
+      enabled: true,
+      updatedAt: now,
+      updatedByEmail: OWNER_EMAIL,
+      unexpectedField: "hack",
+    })
+  );
+  await assertFails(
+    ownerDb.collection("appConfig").doc("status").set({
+      enabled: true,
+      updatedAt: now,
+      updatedByEmail: OWNER_EMAIL,
+      message_ar: "أ".repeat(301),
+    })
+  );
+
+  // Delete is denied even for Owner
+  await assertFails(ownerDb.collection("appConfig").doc("status").delete());
+});
+
+test("Public player cards, Friends system & Profile customization: valid updates & friend wall lookup succeed, scraping & hijacking fail", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ALICE_EMAIL, email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: BOB_EMAIL, email_verified: true }).firestore();
+  const created = new Date(Date.now() - 10000);
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, created, ALICE_EMAIL))
+  );
+
+  // Alice updates her rich profile details (first/last name, age, gender, bio, playerTag, pinned achievements, legal consent)
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      playerTag: "DZ-A7K9M2",
+      displayName: "Amira DZ",
+      firstName: "Amira",
+      lastName: "Benali",
+      age: 23,
+      gender: "female",
+      bio: "Defending the Casbah!",
+      avatarKey: "atlas_eagle",
+      customAvatarBase64: "",
+      pinnedAchievementIds: ["first_victory", "casbah_guardian"],
+      legalConsentVersion: "2026.1",
+      legalAcceptedAtMs: Date.now() - 5000,
+      updatedAt: now,
+    })
+  );
+
+  // Invalid age (< 10) or > 4 pinned achievements are rejected
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      age: 5,
+      updatedAt: now,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      pinnedAchievementIds: ["a1", "a2", "a3", "a4", "a5"],
+      updatedAt: now,
+    })
+  );
+
+  // Alice publishes her public showcase card at /public_profiles/DZ-A7K9M2
+  const aliceCard = {
+    userId: ALICE_UID,
+    playerTag: "DZ-A7K9M2",
+    displayName: "Amira DZ",
+    firstName: "Amira",
+    lastName: "Benali",
+    age: 23,
+    gender: "female",
+    bio: "Defending the Casbah!",
+    avatarKey: "atlas_eagle",
+    customAvatarBase64: "",
+    level: 4,
+    totalWins: 8,
+    totalKills: 120,
+    totalStars: 9,
+    unlockedAchievements: ["first_victory", "casbah_guardian", "slayer_50"],
+    pinnedAchievements: ["first_victory", "casbah_guardian"],
+    updatedAt: now,
+  };
+  await assertSucceeds(aliceDb.collection("public_profiles").doc("DZ-A7K9M2").set(aliceCard));
+
+  // Unauthenticated cannot read public_profiles; Bob can GET Alice's card by ID but CANNOT LIST all players
+  await assertFails(unauthDb.collection("public_profiles").doc("DZ-A7K9M2").get());
+  await assertSucceeds(bobDb.collection("public_profiles").doc("DZ-A7K9M2").get());
+  await assertFails(bobDb.collection("public_profiles").get());
+
+  // Bob CANNOT hijack/overwrite Alice's public showcase card
+  await assertFails(
+    bobDb.collection("public_profiles").doc("DZ-A7K9M2").set({ ...aliceCard, userId: BOB_UID, displayName: "Hacked" })
+  );
+
+  // Bob adds Alice as a friend cleanly, but cannot add himself or read Alice's friends list
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).collection("friends").doc("DZ-A7K9M2").set({
+      userId: BOB_UID,
+      friendTag: "DZ-A7K9M2",
+      friendUserId: ALICE_UID,
+      friendDisplayName: "Amira DZ",
+      friendAvatarKey: "atlas_eagle",
+      addedAt: now,
+    })
+  );
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).collection("friends").doc("DZ-B8M3Q4").set({
+      userId: BOB_UID,
+      friendTag: "DZ-B8M3Q4",
+      friendUserId: BOB_UID,
+      friendDisplayName: "Myself",
+      friendAvatarKey: "commander",
+      addedAt: now,
+    })
+  );
+  await assertFails(aliceDb.collection("users").doc(BOB_UID).collection("friends").get());
+
+  // Bob can remove Alice from his friends list
+  await assertSucceeds(bobDb.collection("users").doc(BOB_UID).collection("friends").doc("DZ-A7K9M2").delete());
+});
+

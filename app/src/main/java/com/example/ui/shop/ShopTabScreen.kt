@@ -46,6 +46,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.ads.RewardedAdLoadState
+import com.example.billing.GemPack
+import com.example.billing.PlayBillingStatus
 import com.example.data.ALL_CASTLE_SKINS
 import com.example.data.CastleSkinInfo
 import com.example.data.PlayerProfile
@@ -60,6 +63,14 @@ import com.example.ui.theme.LightningViolet
 @Composable
 fun ShopTabScreen(
     profile: PlayerProfile,
+    adLoadState: RewardedAdLoadState,
+    adsWatchedToday: Int,
+    billingStatus: PlayBillingStatus,
+    gemPackPrices: Map<String, String>,
+    storeProductsReady: Boolean,
+    onWatchRewardedAd: () -> Unit,
+    onRetryLoadAd: () -> Unit,
+    onBuyGemPack: (GemPack) -> Unit,
     onUpgradeCard: (DefenseType) -> Unit,
     onBuyOrEquipSkin: (CastleSkinInfo) -> Unit,
     modifier: Modifier = Modifier
@@ -116,6 +127,24 @@ fun ShopTabScreen(
                         }
                     }
                 }
+            }
+
+            item {
+                RewardedAdShopCard(
+                    adLoadState = adLoadState,
+                    adsWatchedToday = adsWatchedToday,
+                    onWatchAd = onWatchRewardedAd,
+                    onRetryLoadAd = onRetryLoadAd
+                )
+            }
+
+            item {
+                GemRechargeShopSection(
+                    billingStatus = billingStatus,
+                    gemPackPrices = gemPackPrices,
+                    storeProductsReady = storeProductsReady,
+                    onBuyGemPack = onBuyGemPack
+                )
             }
 
             item {

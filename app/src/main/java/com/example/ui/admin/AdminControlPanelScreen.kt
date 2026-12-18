@@ -68,6 +68,7 @@ import com.example.data.AdminRepository
 import com.example.data.AntiCheatBotConfig
 import com.example.data.PlayerProfile
 import com.example.data.SecurityScanReport
+import com.example.feature.maintenance.MaintenanceAdminCard
 import com.example.i18n.LocalAppStrings
 import com.example.i18n.adminActionBan
 import com.example.i18n.adminActionFlag
@@ -259,6 +260,13 @@ fun AdminControlPanelScreen(
 
             when (activeSubTab) {
                 AdminSubTab.BOT -> {
+                    if (adminViewModel.isOwner) {
+                        item {
+                            MaintenanceAdminCard(
+                                onStatusMessage = { msg -> adminViewModel.postFeedback(msg) }
+                            )
+                        }
+                    }
                     item {
                         SentinelBotControlCard(
                             config = botConfig,

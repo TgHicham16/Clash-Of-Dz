@@ -15,7 +15,7 @@ object AlgerianMaps {
         modifierBadgeAr = "توازن كلاسيكي",
         durationSec = 85f,
         enemySpeedMultiplier = 1.0f,
-        enemyHpMultiplier = 1.0f,
+        enemyHpMultiplier = 1.6f,
         groundWaypoints = listOf(
             Point2D(0.50f, 0.04f),
             Point2D(0.50f, 0.16f),
@@ -62,7 +62,7 @@ object AlgerianMaps {
         modifierBadgeAr = "موجات طائرة مكثفة",
         durationSec = 95f,
         enemySpeedMultiplier = 1.04f,
-        enemyHpMultiplier = 1.08f,
+        enemyHpMultiplier = 1.5f,
         groundWaypoints = listOf(
             Point2D(0.22f, 0.04f),
             Point2D(0.22f, 0.24f),
@@ -108,7 +108,7 @@ object AlgerianMaps {
         modifierBadgeAr = "دروع أقوى +14%",
         durationSec = 100f,
         enemySpeedMultiplier = 1.03f,
-        enemyHpMultiplier = 1.14f,
+        enemyHpMultiplier = 2.2f,
         groundWaypoints = listOf(
             Point2D(0.78f, 0.04f),
             Point2D(0.78f, 0.20f),
@@ -154,7 +154,7 @@ object AlgerianMaps {
         modifierBadgeAr = "سرعة الأعداء +15%",
         durationSec = 100f,
         enemySpeedMultiplier = 1.15f,
-        enemyHpMultiplier = 1.12f,
+        enemyHpMultiplier = 2.7f,
         groundWaypoints = listOf(
             Point2D(0.50f, 0.04f),
             Point2D(0.78f, 0.18f),
@@ -198,7 +198,7 @@ object AlgerianMaps {
         modifierBadgeAr = "تحدي الزعماء +22%",
         durationSec = 110f,
         enemySpeedMultiplier = 1.08f,
-        enemyHpMultiplier = 1.22f,
+        enemyHpMultiplier = 3.0f,
         groundWaypoints = listOf(
             Point2D(0.26f, 0.04f),
             Point2D(0.74f, 0.16f),

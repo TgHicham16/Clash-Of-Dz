@@ -3,11 +3,16 @@ package com.example.viewmodel
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ads.RewardedAdManager
+import com.example.billing.VerifiedGemPurchase
 import com.example.data.BattleRecord
 import com.example.data.CastleSkinInfo
 import com.example.data.DailyMissionItem
+import com.example.data.FriendEntry
 import com.example.data.PlayerProfile
 import com.example.data.PlayerRepository
+import com.example.data.PublicPlayerCard
+import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
@@ -29,11 +34,19 @@ sealed interface UiState<out T> {
 class PlayerViewModel(
     private val repository: PlayerRepository,
     private val currentUserId: String,
-    initialDisplayName: String?
+    initialDisplayName: String?,
+    legalConsentVersion: String = "",
+    legalAcceptedAtMs: Long = 0L
 ) : ViewModel() {
 
     private val _feedbackMessage = MutableStateFlow<String?>(null)
     val feedbackMessage: StateFlow<String?> = _feedbackMessage.asStateFlow()
+
+    private val _inspectedFriend = MutableStateFlow<PublicPlayerCard?>(null)
+    val inspectedFriend: StateFlow<PublicPlayerCard?> = _inspectedFriend.asStateFlow()
+
+    private val _loadingFriendWall = MutableStateFlow(false)
+    val loadingFriendWall: StateFlow<Boolean> = _loadingFriendWall.asStateFlow()
 
     val profileState: StateFlow<UiState<PlayerProfile>> = repository.observeProfile(currentUserId)
         .map<PlayerProfile?, UiState<PlayerProfile>> { profile ->
@@ -71,9 +84,25 @@ class PlayerViewModel(
             initialValue = UiState.Loading
         )
 
+    val friendsState: StateFlow<List<FriendEntry>> = repository.observeFriends(currentUserId)
+        .catch { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing friends", error)
+            emit(emptyList())
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
+
     init {
         viewModelScope.launch {
-            val result = repository.ensureProfileExists(initialDisplayName)
+            val result = repository.ensureProfileExists(
+                defaultName = initialDisplayName,
+                legalConsentVersion = legalConsentVersion,
+                legalAcceptedAtMs = legalAcceptedAtMs
+            )
             result.onFailure { err ->
                 _feedbackMessage.value = err.localizedMessage ?: "Cloud profile initialization failed."
             }
@@ -82,6 +111,23 @@ class PlayerViewModel(
 
     fun clearFeedback() {
         _feedbackMessage.value = null
+    }
+
+    fun postFeedback(message: String) {
+        _feedbackMessage.value = message
+    }
+
+    fun dismissInspectedFriend() {
+        _inspectedFriend.value = null
+    }
+
+    fun adsWatchedToday(profile: PlayerProfile): Int {
+        val today = repository.todayKey()
+        return if (profile.dailyResetDayKey == today) {
+            profile.dailyAdsWatched.toInt().coerceIn(0, RewardedAdManager.MAX_DAILY_ADS)
+        } else {
+            0
+        }
     }
 
     fun buildDailyMissions(profile: PlayerProfile, strings: AppStrings): List<DailyMissionItem> {
@@ -153,15 +199,160 @@ class PlayerViewModel(
         }
     }
 
-    fun updateProfileIdentity(
+    fun updateFullProfile(
         profile: PlayerProfile,
-        name: String,
+        displayName: String,
+        firstName: String,
+        lastName: String,
+        age: Long,
+        gender: String,
+        bio: String,
         avatarKey: String,
+        customAvatarBase64: String,
         strings: AppStrings
     ) {
         viewModelScope.launch {
-            repository.updateProfileIdentity(profile, name, avatarKey)
+            repository.updateFullProfile(
+                profile = profile,
+                displayName = displayName,
+                firstName = firstName,
+                lastName = lastName,
+                age = age,
+                gender = gender,
+                bio = bio,
+                avatarKey = avatarKey,
+                customAvatarBase64 = customAvatarBase64,
+                friendCount = friendsState.value.size
+            )
                 .onSuccess { _feedbackMessage.value = strings.msgProfileUpdated }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: strings.cloudErrorTitle }
+        }
+    }
+
+    fun togglePinnedAchievement(
+        profile: PlayerProfile,
+        achievementId: String,
+        strings: AppStrings
+    ) {
+        viewModelScope.launch {
+            repository.togglePinnedAchievement(
+                profile = profile,
+                achievementId = achievementId,
+                friendCount = friendsState.value.size
+            ).onSuccess { pinned ->
+                _feedbackMessage.value = when (strings.language) {
+                    AppLanguage.AR -> if (pinned) "تم تعليق الإنجاز على حائط صفحتك!" else "تمت إزالة الإنجاز من الحائط."
+                    AppLanguage.FR -> if (pinned) "Succès épinglé sur votre mur !" else "Succès retiré du mur."
+                    AppLanguage.ES -> if (pinned) "¡Logro fijado en tu muro!" else "Logro quitado del muro."
+                    AppLanguage.EN -> if (pinned) "Achievement pinned to your Profile Wall!" else "Achievement unpinned from your wall."
+                }
+            }.onFailure { err ->
+                val raw = err.localizedMessage.orEmpty()
+                _feedbackMessage.value = if (raw.contains("Maximum 4")) {
+                    when (strings.language) {
+                        AppLanguage.AR -> "يمكنك تعليق 4 إنجازات كحد أقصى على الحائط."
+                        AppLanguage.FR -> "Maximum 4 succès épinglés sur votre mur."
+                        AppLanguage.ES -> "Máximo 4 logros fijados en tu muro."
+                        AppLanguage.EN -> "You can pin up to 4 achievements on your wall."
+                    }
+                } else {
+                    raw.ifBlank { strings.cloudErrorTitle }
+                }
+            }
+        }
+    }
+
+    fun addFriendByTag(
+        profile: PlayerProfile,
+        rawTag: String,
+        strings: AppStrings
+    ) {
+        viewModelScope.launch {
+            repository.addFriendByTag(
+                myProfile = profile,
+                rawFriendTag = rawTag,
+                currentFriendCount = friendsState.value.size
+            ).onSuccess { card ->
+                _feedbackMessage.value = when (strings.language) {
+                    AppLanguage.AR -> "تمت إضافة ${card.displayName} (${card.playerTag}) إلى أصدقائك!"
+                    AppLanguage.FR -> "${card.displayName} (${card.playerTag}) ajouté à vos amis !"
+                    AppLanguage.ES -> "¡${card.displayName} (${card.playerTag}) añadido a tus amigos!"
+                    AppLanguage.EN -> "Added ${card.displayName} (${card.playerTag}) to your friends!"
+                }
+            }.onFailure { err ->
+                _feedbackMessage.value = when (err.message) {
+                    "INVALID_TAG" -> when (strings.language) {
+                        AppLanguage.AR -> "صيغة المعرّف غير صحيحة (مثال: DZ-A7K9M2)."
+                        AppLanguage.FR -> "Format d'ID invalide (ex : DZ-A7K9M2)."
+                        AppLanguage.ES -> "Formato de ID inválido (ej: DZ-A7K9M2)."
+                        AppLanguage.EN -> "Invalid Player ID format (example: DZ-A7K9M2)."
+                    }
+                    "SELF_ADD" -> when (strings.language) {
+                        AppLanguage.AR -> "لا يمكنك إضافة نفسك كصديق."
+                        AppLanguage.FR -> "Vous ne pouvez pas vous ajouter vous-même."
+                        AppLanguage.ES -> "No puedes añadirte a ti mismo."
+                        AppLanguage.EN -> "You cannot add yourself as a friend."
+                    }
+                    "PLAYER_NOT_FOUND" -> when (strings.language) {
+                        AppLanguage.AR -> "لم يُعثر على لاعب بهذا المعرّف."
+                        AppLanguage.FR -> "Aucun joueur trouvé avec cet ID."
+                        AppLanguage.ES -> "No se encontró ningún jugador con ese ID."
+                        AppLanguage.EN -> "No player found with that Player ID."
+                    }
+                    else -> err.localizedMessage ?: strings.cloudErrorTitle
+                }
+            }
+        }
+    }
+
+    fun removeFriend(friendTag: String, strings: AppStrings) {
+        viewModelScope.launch {
+            repository.removeFriend(friendTag)
+                .onSuccess {
+                    _feedbackMessage.value = when (strings.language) {
+                        AppLanguage.AR -> "تمت إزالة الصديق ($friendTag)."
+                        AppLanguage.FR -> "Ami retiré ($friendTag)."
+                        AppLanguage.ES -> "Amigo eliminado ($friendTag)."
+                        AppLanguage.EN -> "Friend removed ($friendTag)."
+                    }
+                }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: strings.cloudErrorTitle }
+        }
+    }
+
+    fun inspectFriendWall(friendTag: String, strings: AppStrings) {
+        viewModelScope.launch {
+            _loadingFriendWall.value = true
+            repository.fetchPublicPlayerCard(friendTag)
+                .onSuccess { card ->
+                    if (card != null) {
+                        _inspectedFriend.value = card
+                    } else {
+                        _feedbackMessage.value = when (strings.language) {
+                            AppLanguage.AR -> "تعذر تحميل صفحة هذا اللاعب."
+                            AppLanguage.FR -> "Impossible de charger le profil de ce joueur."
+                            AppLanguage.ES -> "No se pudo cargar el perfil de este jugador."
+                            AppLanguage.EN -> "Could not load this player's public wall."
+                        }
+                    }
+                }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: strings.cloudErrorTitle }
+            _loadingFriendWall.value = false
+        }
+    }
+
+    fun deleteAccountData(playerTag: String, strings: AppStrings, onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            repository.deleteOwnAccountData(playerTag)
+                .onSuccess {
+                    _feedbackMessage.value = when (strings.language) {
+                        AppLanguage.AR -> "تم حذف بيانات حسابك السحابية بنجاح."
+                        AppLanguage.FR -> "Vos données de compte ont été supprimées."
+                        AppLanguage.ES -> "Tus datos de cuenta fueron eliminados."
+                        AppLanguage.EN -> "Your cloud account data has been deleted."
+                    }
+                    onDeleted()
+                }
                 .onFailure { _feedbackMessage.value = it.localizedMessage ?: strings.cloudErrorTitle }
         }
     }
@@ -253,6 +444,47 @@ class PlayerViewModel(
             repository.spendGemsForRescue(profile, 20L)
                 .onSuccess { onSuccess() }
                 .onFailure { _feedbackMessage.value = it.localizedMessage ?: "Insufficient gems" }
+        }
+    }
+
+    fun claimRewardedAdGems(profile: PlayerProfile, gemsAmount: Long, strings: AppStrings) {
+        viewModelScope.launch {
+            repository.claimRewardedAdReward(
+                profile = profile,
+                rewardGems = gemsAmount,
+                maxDailyAds = RewardedAdManager.MAX_DAILY_ADS,
+                cooldownMs = RewardedAdManager.AD_COOLDOWN_MS
+            ).onSuccess { awarded ->
+                _feedbackMessage.value = when (strings.language) {
+                    AppLanguage.AR -> "مبروك! حصلت على +$awarded جوهرة من مشاهدة الإعلان 💎"
+                    AppLanguage.EN -> "Reward earned! +$awarded Gems added to your vault 💎"
+                    AppLanguage.FR -> "Récompense reçue ! +$awarded gemmes ajoutées 💎"
+                    AppLanguage.ES -> "¡Recompensa recibida! +$awarded gemas añadidas 💎"
+                }
+            }.onFailure { err ->
+                _feedbackMessage.value = err.localizedMessage ?: strings.cloudErrorTitle
+            }
+        }
+    }
+
+    fun creditGooglePlayPurchase(
+        profile: PlayerProfile,
+        purchase: VerifiedGemPurchase,
+        strings: AppStrings
+    ) {
+        viewModelScope.launch {
+            repository.creditGooglePlayGemPurchase(profile, purchase)
+                .onSuccess { addedGems ->
+                    _feedbackMessage.value = when (strings.language) {
+                        AppLanguage.AR -> "تم الشحن بنجاح! أُضيفت +$addedGems جوهرة إلى خزينتك 💎"
+                        AppLanguage.EN -> "Recharge successful! +$addedGems Gems added to your vault 💎"
+                        AppLanguage.FR -> "Recharge réussie ! +$addedGems gemmes ajoutées à votre coffre 💎"
+                        AppLanguage.ES -> "¡Recarga exitosa! +$addedGems gemas añadidas a tu bóveda 💎"
+                    }
+                }
+                .onFailure { err ->
+                    _feedbackMessage.value = err.localizedMessage ?: strings.cloudErrorTitle
+                }
         }
     }
 

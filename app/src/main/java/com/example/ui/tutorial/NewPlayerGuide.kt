@@ -272,27 +272,34 @@ fun NewPlayerGuideDialog(
 
 @Composable
 fun InBattleOptionalCoachPill(
-    gameState: GameState,
+    placedDefenseCount: Int,
+    upgradedDefenseCount: Int,
+    ultimateUsedCount: Int,
+    hasAirdrops: Boolean,
+    ultimateReady: Boolean,
+    doubleEnergyActive: Boolean,
+    hasEnoughEnergyForTower: Boolean,
     onHideTips: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
     val tipText = remember(
         strings.language,
-        gameState.placedDefenseCount,
-        gameState.upgradedDefenseCount,
-        gameState.airdrops.size,
-        gameState.ultimateCharge >= 100f,
-        gameState.doubleEnergyActive,
-        gameState.energy >= 3f
+        placedDefenseCount,
+        upgradedDefenseCount,
+        ultimateUsedCount,
+        hasAirdrops,
+        ultimateReady,
+        doubleEnergyActive,
+        hasEnoughEnergyForTower
     ) {
         when {
-            gameState.airdrops.isNotEmpty() -> strings.tipAirdrop
-            gameState.ultimateCharge >= 100f && gameState.ultimateUsedCount == 0 -> strings.tipUltimate
-            gameState.placedDefenseCount == 0 -> strings.tipPlaceFirst
-            gameState.placedDefenseCount == 1 && gameState.energy >= 3f -> strings.tipPlaceSecondOrUpgrade
-            gameState.upgradedDefenseCount == 0 && gameState.energy >= 3f -> strings.tipUpgradeOrSell
-            gameState.doubleEnergyActive -> strings.tipDoubleEnergy
+            hasAirdrops -> strings.tipAirdrop
+            ultimateReady && ultimateUsedCount == 0 -> strings.tipUltimate
+            placedDefenseCount == 0 -> strings.tipPlaceFirst
+            placedDefenseCount == 1 && hasEnoughEnergyForTower -> strings.tipPlaceSecondOrUpgrade
+            upgradedDefenseCount == 0 && hasEnoughEnergyForTower -> strings.tipUpgradeOrSell
+            doubleEnergyActive -> strings.tipDoubleEnergy
             else -> null
         }
     } ?: return

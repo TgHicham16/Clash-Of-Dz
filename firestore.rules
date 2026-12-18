@@ -44,6 +44,10 @@ service cloud.firestore {
         email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
     }
 
+    function isValidPlayerTag(tag) {
+      return tag is string && tag.matches('^DZ-[A-Z0-9]{6}$');
+    }
+
     function isValidCreateProfile() {
       let d = request.resource.data;
       return d.userId == request.auth.uid &&
@@ -58,18 +62,33 @@ service cloud.firestore {
           'encryptedVault', 'vaultSeal', 'createdAt', 'updatedAt'
         ]) &&
         d.keys().hasOnly([
-          'userId', 'email', 'displayName', 'avatarKey', 'gems', 'gold', 'xp', 'level',
+          'userId', 'email', 'playerTag', 'displayName', 'firstName', 'lastName',
+          'age', 'gender', 'bio', 'avatarKey', 'customAvatarBase64',
+          'pinnedAchievementIds', 'legalConsentVersion', 'legalAcceptedAtMs',
+          'gems', 'gold', 'xp', 'level',
           'totalWins', 'totalKills', 'totalStars',
           'casbahStars', 'constantineStars', 'timgadStars', 'tassiliStars', 'djurdjuraStars',
           'archerCardLevel', 'cannonCardLevel', 'frostCardLevel', 'lightningCardLevel',
           'equippedSkin', 'ownedSkins', 'tutorialCompleted',
           'dailyStreakDay', 'lastDailyClaimDayKey', 'freeChestLastClaimMs',
           'dailyKills', 'dailyWins', 'dailyUpgrades', 'dailyResetDayKey', 'claimedMissionIds',
+          'dailyAdsWatched', 'lastRewardedAdAtMs',
+          'lastPurchaseOrderId', 'totalPurchasedGems',
           'encryptedVault', 'vaultSeal', 'accountStatus', 'banReason', 'riskScore',
           'createdAt', 'updatedAt'
         ]) &&
         d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 30 &&
+        (!('playerTag' in d) || d.playerTag == '' || isValidPlayerTag(d.playerTag)) &&
+        (!('firstName' in d) || (d.firstName is string && d.firstName.size() <= 30)) &&
+        (!('lastName' in d) || (d.lastName is string && d.lastName.size() <= 30)) &&
+        (!('age' in d) || (d.age is int && (d.age == 0 || (d.age >= 10 && d.age <= 99)))) &&
+        (!('gender' in d) || d.gender in ['unspecified', 'male', 'female']) &&
+        (!('bio' in d) || (d.bio is string && d.bio.size() <= 80)) &&
         d.avatarKey is string && d.avatarKey.size() >= 1 && d.avatarKey.size() <= 32 &&
+        (!('customAvatarBase64' in d) || (d.customAvatarBase64 is string && d.customAvatarBase64.size() <= 45000)) &&
+        (!('pinnedAchievementIds' in d) || (d.pinnedAchievementIds is list && d.pinnedAchievementIds.size() <= 4)) &&
+        (!('legalConsentVersion' in d) || (d.legalConsentVersion is string && d.legalConsentVersion.size() <= 20)) &&
+        (!('legalAcceptedAtMs' in d) || (d.legalAcceptedAtMs is int && d.legalAcceptedAtMs >= 0)) &&
         d.gems == 120 && d.gold == 250 && d.xp == 0 && d.level == 1 &&
         d.totalWins == 0 && d.totalKills == 0 && d.totalStars == 0 &&
         d.casbahStars == 0 && d.constantineStars == 0 && d.timgadStars == 0 &&
@@ -83,6 +102,10 @@ service cloud.firestore {
         d.dailyKills == 0 && d.dailyWins == 0 && d.dailyUpgrades == 0 &&
         d.dailyResetDayKey is string && d.dailyResetDayKey.size() <= 16 &&
         d.claimedMissionIds == [] &&
+        (!('dailyAdsWatched' in d) || d.dailyAdsWatched == 0) &&
+        (!('lastRewardedAdAtMs' in d) || d.lastRewardedAdAtMs == 0) &&
+        (!('lastPurchaseOrderId' in d) || d.lastPurchaseOrderId == '') &&
+        (!('totalPurchasedGems' in d) || d.totalPurchasedGems == 0) &&
         d.encryptedVault is string && d.encryptedVault.size() <= 2048 &&
         d.vaultSeal is string && d.vaultSeal.size() <= 128 &&
         (!('email' in d) || (d.email is string && d.email.size() <= 120)) &&
@@ -93,52 +116,68 @@ service cloud.firestore {
         d.updatedAt is timestamp && d.updatedAt <= request.time;
     }
 
-    function isValidPlayerSelfUpdate() {
-      let d = request.resource.data;
-      let e = resource.data;
+    function isValidPurchaseGemDelta(d, e) {
+      let delta = d.get('totalPurchasedGems', 0) - e.get('totalPurchasedGems', 0);
+      let orderId = d.get('lastPurchaseOrderId', '');
+      return delta in [80, 250, 650, 1500] &&
+        d.gems <= e.gems + delta &&
+        orderId is string &&
+        orderId.size() >= 4 &&
+        orderId.size() <= 80 &&
+        orderId != e.get('lastPurchaseOrderId', '');
+    }
+
+    function isValidProfileMeta(d) {
+      return d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 30 &&
+        (!('playerTag' in d) || d.playerTag == '' || isValidPlayerTag(d.playerTag)) &&
+        d.get('firstName', '') is string && d.get('firstName', '').size() <= 30 &&
+        d.get('lastName', '') is string && d.get('lastName', '').size() <= 30 &&
+        (d.get('age', 0) == 0 || (d.get('age', 0) >= 10 && d.get('age', 0) <= 99)) &&
+        d.get('gender', 'unspecified') in ['unspecified', 'male', 'female'] &&
+        d.get('bio', '') is string && d.get('bio', '').size() <= 80 &&
+        d.avatarKey is string && d.avatarKey.size() >= 1 && d.avatarKey.size() <= 32 &&
+        d.get('customAvatarBase64', '') is string && d.get('customAvatarBase64', '').size() <= 45000 &&
+        d.get('pinnedAchievementIds', []) is list && d.get('pinnedAchievementIds', []).size() <= 4 &&
+        d.get('legalConsentVersion', '') is string && d.get('legalConsentVersion', '').size() <= 20;
+    }
+
+    function isValidPlayerSelfUpdate(d, e) {
       return d.userId == e.userId &&
         d.createdAt == e.createdAt &&
-        (!('accountStatus' in e) || e.accountStatus != 'banned') &&
-        ('accountStatus' in d) == ('accountStatus' in e) && (!('accountStatus' in d) || d.accountStatus == e.accountStatus) &&
-        ('banReason' in d) == ('banReason' in e) && (!('banReason' in d) || d.banReason == e.banReason) &&
-        ('riskScore' in d) == ('riskScore' in e) && (!('riskScore' in d) || d.riskScore == e.riskScore) &&
-        d.keys().size() <= 38 &&
-        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 30 &&
-        d.avatarKey is string && d.avatarKey.size() >= 1 && d.avatarKey.size() <= 32 &&
-        d.gems is int && d.gems >= 0 && d.gems <= 1000000 && d.gems <= e.gems + 60 &&
+        e.get('accountStatus', 'active') != 'banned' &&
+        d.get('accountStatus', null) == e.get('accountStatus', null) &&
+        d.get('banReason', null) == e.get('banReason', null) &&
+        d.get('riskScore', null) == e.get('riskScore', null) &&
+        d.keys().size() <= 54 &&
+        isValidProfileMeta(d) &&
+        d.gems is int && d.gems >= 0 && d.gems <= 1000000 &&
+        ((d.get('totalPurchasedGems', 0) == e.get('totalPurchasedGems', 0) && d.gems <= e.gems + 60) || isValidPurchaseGemDelta(d, e)) &&
         d.gold is int && d.gold >= 0 && d.gold <= 10000000 && d.gold <= e.gold + 650 &&
         d.xp is int && d.xp >= e.xp && d.xp <= e.xp + 400 && d.xp <= 10000000 &&
         d.level is int && d.level >= 1 && d.level <= 100 &&
-        d.totalWins is int && d.totalWins >= e.totalWins && d.totalWins <= e.totalWins + 1 &&
-        d.totalKills is int && d.totalKills >= e.totalKills && d.totalKills <= e.totalKills + 200 &&
-        d.totalStars is int && d.totalStars >= 0 && d.totalStars <= 15 &&
-        d.casbahStars in [0, 1, 2, 3] &&
-        d.constantineStars in [0, 1, 2, 3] &&
-        d.timgadStars in [0, 1, 2, 3] &&
-        d.tassiliStars in [0, 1, 2, 3] &&
-        d.djurdjuraStars in [0, 1, 2, 3] &&
-        d.archerCardLevel in [1, 2, 3, 4, 5] && d.archerCardLevel >= e.archerCardLevel && d.archerCardLevel <= e.archerCardLevel + 1 &&
-        d.cannonCardLevel in [1, 2, 3, 4, 5] && d.cannonCardLevel >= e.cannonCardLevel && d.cannonCardLevel <= e.cannonCardLevel + 1 &&
-        d.frostCardLevel in [1, 2, 3, 4, 5] && d.frostCardLevel >= e.frostCardLevel && d.frostCardLevel <= e.frostCardLevel + 1 &&
-        d.lightningCardLevel in [1, 2, 3, 4, 5] && d.lightningCardLevel >= e.lightningCardLevel && d.lightningCardLevel <= e.lightningCardLevel + 1 &&
+        d.totalWins >= e.totalWins && d.totalWins <= e.totalWins + 1 &&
+        d.totalKills >= e.totalKills && d.totalKills <= e.totalKills + 200 &&
+        d.totalStars >= 0 && d.totalStars <= 15 &&
+        d.casbahStars <= 3 && d.constantineStars <= 3 && d.timgadStars <= 3 && d.tassiliStars <= 3 && d.djurdjuraStars <= 3 &&
+        d.archerCardLevel >= e.archerCardLevel && d.archerCardLevel <= 5 && d.archerCardLevel <= e.archerCardLevel + 1 &&
+        d.cannonCardLevel >= e.cannonCardLevel && d.cannonCardLevel <= 5 && d.cannonCardLevel <= e.cannonCardLevel + 1 &&
+        d.frostCardLevel >= e.frostCardLevel && d.frostCardLevel <= 5 && d.frostCardLevel <= e.frostCardLevel + 1 &&
+        d.lightningCardLevel >= e.lightningCardLevel && d.lightningCardLevel <= 5 && d.lightningCardLevel <= e.lightningCardLevel + 1 &&
         d.equippedSkin in ['classic', 'royal_gold', 'emerald_crescent', 'sahara_sunset'] &&
         d.ownedSkins is list && d.ownedSkins.size() <= 10 &&
         d.tutorialCompleted is bool &&
-        d.dailyStreakDay in [0, 1, 2, 3, 4, 5, 6, 7] &&
-        d.freeChestLastClaimMs is int && d.freeChestLastClaimMs >= e.freeChestLastClaimMs &&
-        d.dailyKills is int && d.dailyKills >= 0 && d.dailyKills <= 100000 &&
-        d.dailyWins is int && d.dailyWins >= 0 && d.dailyWins <= 1000 &&
-        d.dailyUpgrades is int && d.dailyUpgrades >= 0 && d.dailyUpgrades <= 1000 &&
+        d.dailyStreakDay >= 0 && d.dailyStreakDay <= 7 &&
+        d.freeChestLastClaimMs >= e.freeChestLastClaimMs &&
+        d.dailyKills <= 100000 && d.dailyWins <= 1000 && d.dailyUpgrades <= 1000 &&
         d.claimedMissionIds is list && d.claimedMissionIds.size() <= 10 &&
+        d.get('dailyAdsWatched', 0) >= 0 && d.get('dailyAdsWatched', 0) <= 5 &&
         d.updatedAt is timestamp && d.updatedAt <= request.time &&
         (
-          (
-            d.archerCardLevel == e.archerCardLevel &&
+          (d.archerCardLevel == e.archerCardLevel &&
             d.cannonCardLevel == e.cannonCardLevel &&
             d.frostCardLevel == e.frostCardLevel &&
             d.lightningCardLevel == e.lightningCardLevel &&
-            d.ownedSkins == e.ownedSkins
-          ) ||
+            d.ownedSkins == e.ownedSkins) ||
           (d.gold <= e.gold && d.gems <= e.gems)
         );
     }
@@ -153,6 +192,49 @@ service cloud.firestore {
         d.banReason is string && d.banReason.size() <= 200 &&
         d.riskScore is int && d.riskScore >= 0 && d.riskScore <= 100 &&
         d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidPublicPlayerCard(tag, d) {
+      return isValidPlayerTag(tag) &&
+        d.keys().hasAll([
+          'userId', 'playerTag', 'displayName', 'firstName', 'lastName',
+          'age', 'gender', 'bio', 'avatarKey', 'customAvatarBase64',
+          'level', 'totalWins', 'totalKills', 'totalStars',
+          'unlockedAchievements', 'pinnedAchievements', 'updatedAt'
+        ]) &&
+        d.keys().size() == 17 &&
+        d.userId == request.auth.uid &&
+        d.playerTag == tag &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 30 &&
+        d.firstName is string && d.firstName.size() <= 30 &&
+        d.lastName is string && d.lastName.size() <= 30 &&
+        d.age is int && (d.age == 0 || (d.age >= 10 && d.age <= 99)) &&
+        d.gender in ['unspecified', 'male', 'female'] &&
+        d.bio is string && d.bio.size() <= 80 &&
+        d.avatarKey is string && d.avatarKey.size() >= 1 && d.avatarKey.size() <= 32 &&
+        d.customAvatarBase64 is string && d.customAvatarBase64.size() <= 45000 &&
+        d.level is int && d.level >= 1 && d.level <= 100 &&
+        d.totalWins is int && d.totalWins >= 0 && d.totalWins <= 1000000 &&
+        d.totalKills is int && d.totalKills >= 0 && d.totalKills <= 10000000 &&
+        d.totalStars is int && d.totalStars >= 0 && d.totalStars <= 15 &&
+        d.unlockedAchievements is list && d.unlockedAchievements.size() <= 16 &&
+        d.pinnedAchievements is list && d.pinnedAchievements.size() <= 4 &&
+        d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidFriendEntry(friendTag, d) {
+      return isValidPlayerTag(friendTag) &&
+        d.keys().hasAll([
+          'userId', 'friendTag', 'friendUserId', 'friendDisplayName', 'friendAvatarKey', 'addedAt'
+        ]) &&
+        d.keys().size() == 6 &&
+        d.userId == request.auth.uid &&
+        d.friendTag == friendTag &&
+        d.friendUserId is string && d.friendUserId.size() >= 1 && d.friendUserId.size() <= 128 &&
+        d.friendUserId != request.auth.uid &&
+        d.friendDisplayName is string && d.friendDisplayName.size() >= 1 && d.friendDisplayName.size() <= 30 &&
+        d.friendAvatarKey is string && d.friendAvatarKey.size() >= 1 && d.friendAvatarKey.size() <= 32 &&
+        d.addedAt is timestamp && d.addedAt <= request.time;
     }
 
     function isValidBattleRecord(d) {
@@ -216,12 +298,27 @@ service cloud.firestore {
         d.createdAt is timestamp && d.createdAt <= request.time;
     }
 
+    function isValidPurchaseRecord(d) {
+      return d.keys().hasAll([
+          'userId', 'orderId', 'productId', 'purchaseTokenHash',
+          'gemsGranted', 'provider', 'createdAt'
+        ]) &&
+        d.keys().size() == 7 &&
+        d.userId == request.auth.uid &&
+        d.orderId is string && d.orderId.size() >= 4 && d.orderId.size() <= 80 &&
+        d.productId in ['clashofdz_gems_80', 'clashofdz_gems_250', 'clashofdz_gems_650', 'clashofdz_gems_1500'] &&
+        d.purchaseTokenHash is string && d.purchaseTokenHash.size() >= 12 && d.purchaseTokenHash.size() <= 64 &&
+        d.gemsGranted in [80, 250, 650, 1500] &&
+        d.provider == 'google_play' &&
+        d.createdAt is timestamp && d.createdAt <= request.time;
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) || isAdminAccount();
       allow list: if isAdminAccount();
       allow create: if isOwner(userId) && isValidCreateProfile();
-      allow update: if (isOwner(userId) && isValidPlayerSelfUpdate()) ||
-        (isAdminAccount() && isAllowedAdminModeration());
+      allow update: if isOwner(userId) && isValidPlayerSelfUpdate(request.resource.data, resource.data);
+      allow update: if isAdminAccount() && isAllowedAdminModeration();
       allow delete: if isOwner(userId);
 
       match /battles/{battleId} {
@@ -233,6 +330,33 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isOwner(userId) && battleId.matches('^[a-zA-Z0-9_\\-]{1,128}$');
       }
+
+      match /purchases/{purchaseId} {
+        allow get: if (isOwner(userId) || isAdminAccount()) && purchaseId.matches('^[a-zA-Z0-9_\\-]{1,128}$');
+        allow list: if isOwner(userId) || isAdminAccount();
+        allow create: if isOwner(userId) &&
+          purchaseId.matches('^[a-zA-Z0-9_\\-]{1,128}$') &&
+          isValidPurchaseRecord(request.resource.data);
+        allow update, delete: if false;
+      }
+
+      match /friends/{friendTag} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidFriendEntry(friendTag, request.resource.data);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidPlayerTag(friendTag);
+      }
+    }
+
+    // Public showcase cards for friend lookup & Achievements Trophy Wall viewing (no listing!)
+    match /public_profiles/{playerTag} {
+      allow get: if isSignedIn() && isValidPlayerTag(playerTag);
+      allow list: if false;
+      allow create: if isSignedIn() && isValidPublicPlayerCard(playerTag, request.resource.data);
+      allow update: if isSignedIn() &&
+        resource.data.userId == request.auth.uid &&
+        isValidPublicPlayerCard(playerTag, request.resource.data);
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
     }
 
     match /admins/{adminEmail} {
@@ -253,10 +377,33 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    function isValidMaintenanceStatus(d) {
+      return d.keys().hasAll(['enabled', 'updatedAt', 'updatedByEmail']) &&
+        d.keys().hasOnly([
+          'enabled', 'updatedAt', 'updatedByEmail',
+          'message_ar', 'message_en', 'message_fr', 'message_es'
+        ]) &&
+        d.enabled is bool &&
+        d.updatedByEmail is string &&
+        d.updatedByEmail == request.auth.token.email.lower() &&
+        d.updatedAt is timestamp && d.updatedAt <= request.time &&
+        (!('message_ar' in d) || (d.message_ar is string && d.message_ar.size() <= 300)) &&
+        (!('message_en' in d) || (d.message_en is string && d.message_en.size() <= 300)) &&
+        (!('message_fr' in d) || (d.message_fr is string && d.message_fr.size() <= 300)) &&
+        (!('message_es' in d) || (d.message_es is string && d.message_es.size() <= 300));
+    }
+
     match /security_scans/{scanId} {
       allow get, list: if isAdminAccount();
       allow create: if isAdminAccount() && scanId.matches('^[a-zA-Z0-9_\\-]{1,128}$') && isValidScanReport(request.resource.data);
       allow update, delete: if false;
+    }
+
+    match /appConfig/{docId} {
+      allow get: if docId == 'status';
+      allow list: if false;
+      allow create, update: if isOwnerAccount() && docId == 'status' && isValidMaintenanceStatus(request.resource.data);
+      allow delete: if false;
     }
   }
 }

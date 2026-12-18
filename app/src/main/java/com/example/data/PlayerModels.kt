@@ -12,8 +12,18 @@ data class PlayerProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val email: String = "",
-    val displayName: String = "قائد القصبة",
+    val playerTag: String = "",
+    val displayName: String = "Commander DZ",
+    val firstName: String = "",
+    val lastName: String = "",
+    val age: Long = 0L,
+    val gender: String = "unspecified", // "unspecified", "male", "female"
+    val bio: String = "",
     val avatarKey: String = "commander",
+    val customAvatarBase64: String = "",
+    val pinnedAchievementIds: List<String> = emptyList(),
+    val legalConsentVersion: String = "",
+    val legalAcceptedAtMs: Long = 0L,
     val gems: Long = 120L,
     val gold: Long = 250L,
     val xp: Long = 0L,
@@ -41,6 +51,10 @@ data class PlayerProfile(
     val dailyUpgrades: Long = 0L,
     val dailyResetDayKey: String = "",
     val claimedMissionIds: List<String> = emptyList(),
+    val dailyAdsWatched: Long = 0L,
+    val lastRewardedAdAtMs: Long = 0L,
+    val lastPurchaseOrderId: String = "",
+    val totalPurchasedGems: Long = 0L,
     val encryptedVault: String = "",
     val vaultSeal: String = "",
     val accountStatus: String = "active",
@@ -49,6 +63,11 @@ data class PlayerProfile(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    val resolvedPlayerTag: String
+        get() = playerTag.ifBlank {
+            if (userId.isNotBlank()) generateDeterministicPlayerTag(userId) else "DZ-000000"
+        }
+
     fun starsForMap(mapId: String): Int = when (mapId) {
         "casbah" -> casbahStars.toInt()
         "constantine" -> constantineStars.toInt()
@@ -66,6 +85,45 @@ data class PlayerProfile(
         else -> 1
     }
 }
+
+/**
+ * Public showcase card stored at /public_profiles/{playerTag} so friends can search by ID
+ * and view a player's avatar, stats, and Pinned Achievements Wall without exposing private data.
+ */
+@Keep
+@IgnoreExtraProperties
+data class PublicPlayerCard(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val playerTag: String = "",
+    val displayName: String = "",
+    val firstName: String = "",
+    val lastName: String = "",
+    val age: Long = 0L,
+    val gender: String = "unspecified",
+    val bio: String = "",
+    val avatarKey: String = "commander",
+    val customAvatarBase64: String = "",
+    val level: Long = 1L,
+    val totalWins: Long = 0L,
+    val totalKills: Long = 0L,
+    val totalStars: Long = 0L,
+    val unlockedAchievements: List<String> = emptyList(),
+    val pinnedAchievements: List<String> = emptyList(),
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FriendEntry(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val friendTag: String = "",
+    val friendUserId: String = "",
+    val friendDisplayName: String = "",
+    val friendAvatarKey: String = "commander",
+    @ServerTimestamp val addedAt: Timestamp? = null
+)
 
 @Keep
 @IgnoreExtraProperties

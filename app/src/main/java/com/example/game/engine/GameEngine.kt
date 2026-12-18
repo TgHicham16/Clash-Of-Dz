@@ -334,7 +334,7 @@ class GameEngine(
         val newElapsed = state.elapsedSec + dt
         val newRemaining = (map.durationSec - newElapsed).coerceAtLeast(0f)
         val doubleEnergy = newRemaining <= 30f
-        val energyRate = if (doubleEnergy) 1f / 0.85f else 1f / 1.65f
+        val energyRate = if (doubleEnergy) 1f / 0.95f else 1f / 2.0f
         var energy = (state.energy + energyRate * dt).coerceAtMost(state.maxEnergy)
         val newGlobalFreeze = (state.globalFreezeSec - dt).coerceAtLeast(0f)
 
@@ -414,7 +414,7 @@ class GameEngine(
             val slowed = enemy.slowTimerSec > 0f
             val speedFactor = when {
                 newGlobalFreeze > 0f -> 0.08f
-                slowed -> 0.55f
+                slowed -> enemy.slowFactor
                 else -> 1.0f
             }
             val totalLen = if (enemy.flying) airTotalLength else groundTotalLength
@@ -566,10 +566,17 @@ class GameEngine(
                             killsDelta++
                             ultimateCharge = (ultimateCharge + e.type.ultimateCharge).coerceAtMost(100f)
                         } else {
+                            val nextSlowTimer = maxOf(e.slowTimerSec, proj.slowDurationSec)
+                            val nextSlowFactor = if (proj.slowDurationSec > 0f) {
+                                if (e.slowTimerSec > 0f) minOf(e.slowFactor, proj.slowFactor) else proj.slowFactor
+                            } else {
+                                e.slowFactor
+                            }
                             enemyMap[eid] = e.copy(
                                 hp = rem,
                                 hitFlashSec = 0.14f,
-                                slowTimerSec = maxOf(e.slowTimerSec, proj.slowDurationSec)
+                                slowTimerSec = nextSlowTimer,
+                                slowFactor = nextSlowFactor
                             )
                         }
                     }
@@ -581,10 +588,17 @@ class GameEngine(
                         killsDelta++
                         ultimateCharge = (ultimateCharge + liveTarget.type.ultimateCharge).coerceAtMost(100f)
                     } else {
+                        val nextSlowTimer = maxOf(liveTarget.slowTimerSec, proj.slowDurationSec)
+                        val nextSlowFactor = if (proj.slowDurationSec > 0f) {
+                            if (liveTarget.slowTimerSec > 0f) minOf(liveTarget.slowFactor, proj.slowFactor) else proj.slowFactor
+                        } else {
+                            liveTarget.slowFactor
+                        }
                         enemyMap[liveTarget.id] = liveTarget.copy(
                             hp = rem,
                             hitFlashSec = 0.14f,
-                            slowTimerSec = maxOf(liveTarget.slowTimerSec, proj.slowDurationSec)
+                            slowTimerSec = nextSlowTimer,
+                            slowFactor = nextSlowFactor
                         )
                     }
                 }
@@ -658,10 +672,10 @@ class GameEngine(
         dispatch(GameCommand.SpawnEnemy(enemyType))
 
         val baseCadence = when {
-            remainingSec <= 30f -> 1.45f
-            elapsedSec >= 45f -> 1.95f
-            elapsedSec >= 20f -> 2.45f
-            else -> 2.85f
+            remainingSec <= 30f -> 1.05f
+            elapsedSec >= 45f -> 1.40f
+            elapsedSec >= 20f -> 1.80f
+            else -> 2.20f
         }
         spawnTimerSec = baseCadence
     }

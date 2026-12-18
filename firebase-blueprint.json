@@ -36,6 +36,8 @@
         "dailyUpgrades": { "type": "integer", "description": "Defense upgrades performed today for daily missions." },
         "dailyResetDayKey": { "type": "string", "description": "YYYY-MM-DD key for current daily missions cycle." },
         "claimedMissionIds": { "type": "array", "description": "Daily mission IDs claimed today (max 10)." },
+        "dailyAdsWatched": { "type": "integer", "description": "Number of rewarded Google ads watched today (0-5)." },
+        "lastRewardedAdAtMs": { "type": "integer", "description": "Epoch milliseconds of the last completed rewarded ad." },
         "encryptedVault": { "type": "string", "description": "AES-256-GCM encrypted snapshot of sensitive player currencies and progression." },
         "vaultSeal": { "type": "string", "description": "Keystore-backed HMAC-SHA256 integrity seal for Gold, Gems, and card levels." },
         "accountStatus": { "type": "string", "enum": ["active", "flagged", "banned"], "description": "Moderation status managed exclusively by owner/admins and the anti-cheat bot." },
@@ -117,6 +119,21 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["triggeredByEmail", "triggerType", "accountsScanned", "suspiciousFound", "autoFlaggedCount", "summary", "flaggedUserIds", "createdAt"]
+    },
+    "MaintenanceStatus": {
+      "title": "MaintenanceStatus",
+      "description": "Global maintenance mode flag and optional localized notice controlled exclusively by the game owner.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "message_ar": { "type": "string" },
+        "message_en": { "type": "string" },
+        "message_fr": { "type": "string" },
+        "message_es": { "type": "string" },
+        "updatedByEmail": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enabled", "updatedByEmail", "updatedAt"]
     }
   },
   "firestore": {
@@ -139,6 +156,10 @@
     "/security_scans/{scanId}": {
       "schema": { "$ref": "#/entities/SecurityScanReport" },
       "description": "Immutable audit history of periodic and manual anti-cheat bot scans."
+    },
+    "/appConfig/{docId}": {
+      "schema": { "$ref": "#/entities/MaintenanceStatus" },
+      "description": "Publicly readable maintenance status document (doc ID: status) writable only by the game owner."
     }
   }
 }

@@ -1,6 +1,8 @@
 package com.example.ui.battle
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -23,6 +25,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
@@ -49,6 +53,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -63,12 +68,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.audio.BattleSfxType
+import com.example.audio.BattleSoundEffects
 import com.example.data.PlayerProfile
 import com.example.game.model.BannerEvent
 import com.example.game.model.BattlePhase
 import com.example.game.model.DefenseType
-import com.example.game.model.PlacedDefense
 import com.example.game.model.UltimateSkillType
 import com.example.i18n.AppStrings
 import com.example.i18n.LocalAppStrings
@@ -82,12 +91,15 @@ import com.example.ui.theme.HeritageGold
 import com.example.ui.theme.LightningViolet
 import com.example.ui.tutorial.InBattleOptionalCoachPill
 import com.example.viewmodel.BattleViewModel
-import kotlin.math.ceil
+import com.example.viewmodel.SelectedDefenseHud
 
 @Composable
 fun BattleScreen(
     battleViewModel: BattleViewModel,
     profile: PlayerProfile,
+    musicEnabled: Boolean,
+    onToggleMusic: () -> Unit,
+    battleSoundEffects: BattleSoundEffects,
     onBattleFinished: (won: Boolean, stars: Int, kills: Int, castleHpPercent: Int, gold: Int, gems: Int) -> Unit,
     onRescueCastleRequested: (onSuccess: () -> Unit) -> Unit,
     onReplayBattle: () -> Unit,
@@ -95,30 +107,78 @@ fun BattleScreen(
 ) {
     val strings = LocalAppStrings.current
     val uiState by battleViewModel.uiState.collectAsStateWithLifecycle()
-    val game = uiState.gameState
+    // Held as State<GameState> without reading .value here so 60fps ticks NEVER recompose BattleScreen!
+    val liveFrameState = battleViewModel.frameState.collectAsStateWithLifecycle()
+    val hud = uiState.hud
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    LaunchedEffect(game.phase, uiState.rewardsSubmitted) {
-        if ((game.phase == BattlePhase.VICTORY || game.phase == BattlePhase.DEFEAT) && !uiState.rewardsSubmitted) {
-            battleViewModel.markRewardsSubmitted()
-            if (game.phase == BattlePhase.VICTORY) {
-                onBattleFinished(
-                    true,
-                    game.calculatedStars,
-                    game.totalKills,
-                    game.castleHpPercent,
-                    uiState.earnedGold,
-                    uiState.earnedGems
-                )
+    // Lightweight battle SFX triggers driven by coarse HUD counters
+    LaunchedEffect(hud.placedDefenseCount) {
+        if (hud.placedDefenseCount > 0) battleSoundEffects.play(BattleSfxType.TOWER_PLACE)
+    }
+    LaunchedEffect(hud.upgradedDefenseCount) {
+        if (hud.upgradedDefenseCount > 0) battleSoundEffects.play(BattleSfxType.TOWER_UPGRADE)
+    }
+    LaunchedEffect(hud.totalKills) {
+        if (hud.totalKills > 0) battleSoundEffects.play(BattleSfxType.ENEMY_HIT)
+    }
+    LaunchedEffect(hud.ultimateUsedCount) {
+        if (hud.ultimateUsedCount > 0) battleSoundEffects.play(BattleSfxType.ULTIMATE_CAST)
+    }
+    LaunchedEffect(hud.phase) {
+        when (hud.phase) {
+            BattlePhase.VICTORY -> battleSoundEffects.play(BattleSfxType.VICTORY)
+            BattlePhase.DEFEAT -> battleSoundEffects.play(BattleSfxType.DEFEAT)
+            else -> Unit
+        }
+    }
+
+    // Automatically pause battle if the app goes to background
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) {
+                battleViewModel.togglePause(true)
             }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val submitDefeatIfNeeded: () -> Unit = {
+        if (hud.phase == BattlePhase.DEFEAT && !uiState.rewardsSubmitted) {
+            battleViewModel.markRewardsSubmitted()
+            onBattleFinished(
+                false,
+                0,
+                hud.totalKills,
+                0,
+                uiState.earnedGold,
+                0
+            )
+        }
+    }
+
+    LaunchedEffect(hud.phase, uiState.rewardsSubmitted) {
+        if (hud.phase == BattlePhase.VICTORY && !uiState.rewardsSubmitted) {
+            battleViewModel.markRewardsSubmitted()
+            onBattleFinished(
+                true,
+                hud.calculatedStars,
+                hud.totalKills,
+                hud.castleHpPercent,
+                uiState.earnedGold,
+                uiState.earnedGems
+            )
         }
     }
 
     BackHandler {
-        if (game.phase == BattlePhase.RUNNING) {
+        if (hud.phase == BattlePhase.RUNNING) {
             battleViewModel.togglePause(true)
-        } else if (game.phase == BattlePhase.PAUSED) {
+        } else if (hud.phase == BattlePhase.PAUSED) {
             battleViewModel.togglePause(false)
         } else {
+            submitDefeatIfNeeded()
             onExitBattle()
         }
     }
@@ -129,13 +189,15 @@ fun BattleScreen(
             .background(CasbahDeepNavy)
     ) {
         BattleTopHud(
-            remainingSec = game.remainingSec,
-            doubleEnergy = game.doubleEnergyActive,
-            castleHp = game.castleHp,
-            maxCastleHp = game.maxCastleHp,
+            remainingSecInt = hud.remainingSecInt,
+            doubleEnergy = hud.doubleEnergyActive,
+            castleHp = hud.castleHp,
+            maxCastleHp = hud.maxCastleHp,
             gold = profile.gold,
             gems = profile.gems,
             tipsVisible = uiState.showOptionalTips,
+            musicEnabled = musicEnabled,
+            onToggleMusic = onToggleMusic,
             onToggleTips = { battleViewModel.setOptionalTipsVisible(!uiState.showOptionalTips) },
             onPauseClick = { battleViewModel.togglePause(true) }
         )
@@ -146,15 +208,16 @@ fun BattleScreen(
                 .fillMaxWidth()
         ) {
             BattleCanvas(
-                gameState = game,
+                map = hud.map,
+                gameStateProvider = { liveFrameState.value },
                 selectedCard = uiState.selectedCard,
                 selectedSlotId = uiState.selectedSlotId,
                 equippedSkin = profile.equippedSkin,
-                pulseEmptySlots = uiState.showOptionalTips && game.placedDefenseCount == 0,
+                pulseEmptySlots = uiState.showOptionalTips && hud.placedDefenseCount == 0,
                 onTapPoint = { pt -> battleViewModel.onBattlefieldTap(pt) }
             )
 
-            val bannerText = game.bannerEvent?.let { bannerTextFor(it, strings) }
+            val bannerText = hud.bannerEvent?.let { bannerTextFor(it, strings) }
             androidx.compose.animation.AnimatedVisibility(
                 visible = bannerText != null,
                 enter = fadeIn(),
@@ -165,7 +228,7 @@ fun BattleScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = if (game.doubleEnergyActive) Color(0xEED638B5) else Color(0xEE112B44),
+                    color = if (hud.doubleEnergyActive) Color(0xEED638B5) else Color(0xEE112B44),
                     border = BorderStroke(1.5.dp, HeritageGold)
                 ) {
                     Text(
@@ -178,9 +241,15 @@ fun BattleScreen(
                 }
             }
 
-            if (uiState.showOptionalTips && game.phase == BattlePhase.RUNNING) {
+            if (uiState.showOptionalTips && hud.phase == BattlePhase.RUNNING) {
                 InBattleOptionalCoachPill(
-                    gameState = game,
+                    placedDefenseCount = hud.placedDefenseCount,
+                    upgradedDefenseCount = hud.upgradedDefenseCount,
+                    ultimateUsedCount = hud.ultimateUsedCount,
+                    hasAirdrops = hud.hasAirdrops,
+                    ultimateReady = hud.ultimateChargeInt >= 100,
+                    doubleEnergyActive = hud.doubleEnergyActive,
+                    hasEnoughEnergyForTower = hud.energy >= 3f,
                     onHideTips = { battleViewModel.setOptionalTipsVisible(false) },
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -188,11 +257,11 @@ fun BattleScreen(
                 )
             }
 
-            val selectedDefense = game.defenses.firstOrNull { it.slotId == uiState.selectedSlotId }
-            if (selectedDefense != null && game.phase == BattlePhase.RUNNING) {
+            val selectedDefense = hud.selectedDefense
+            if (selectedDefense != null && hud.phase == BattlePhase.RUNNING) {
                 DefenseActionPopupBar(
                     defense = selectedDefense,
-                    currentEnergy = game.energy,
+                    currentEnergy = hud.energy,
                     onUpgrade = { battleViewModel.upgradeSelectedDefense() },
                     onSell = { battleViewModel.sellSelectedDefense() },
                     modifier = Modifier
@@ -203,11 +272,11 @@ fun BattleScreen(
         }
 
         BattleBottomDeck(
-            energy = game.energy,
-            maxEnergy = game.maxEnergy,
-            doubleEnergy = game.doubleEnergyActive,
+            energy = hud.energy,
+            maxEnergy = hud.maxEnergy,
+            doubleEnergy = hud.doubleEnergyActive,
             selectedCard = uiState.selectedCard,
-            ultimateCharge = game.ultimateCharge,
+            ultimateChargeInt = hud.ultimateChargeInt,
             selectedUltimate = uiState.selectedUltimate,
             onSelectCard = { battleViewModel.selectCard(it) },
             onTriggerUltimate = { battleViewModel.triggerUltimate() },
@@ -215,7 +284,7 @@ fun BattleScreen(
         )
     }
 
-    if (game.phase == BattlePhase.PAUSED) {
+    if (hud.phase == BattlePhase.PAUSED) {
         Dialog(onDismissRequest = { battleViewModel.togglePause(false) }) {
             Surface(
                 shape = RoundedCornerShape(24.dp),
@@ -232,7 +301,7 @@ fun BattleScreen(
                         style = MaterialTheme.typography.headlineMedium
                     )
                     Text(
-                        text = strings.waveSubtitle(strings.mapName(game.map.id), game.waveNumber),
+                        text = strings.waveSubtitle(strings.mapName(hud.map.id), hud.waveNumber),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -268,8 +337,8 @@ fun BattleScreen(
         }
     }
 
-    if (game.phase == BattlePhase.VICTORY || game.phase == BattlePhase.DEFEAT) {
-        val isVictory = game.phase == BattlePhase.VICTORY
+    if (hud.phase == BattlePhase.VICTORY || hud.phase == BattlePhase.DEFEAT) {
+        val isVictory = hud.phase == BattlePhase.VICTORY
         Dialog(onDismissRequest = {}) {
             Surface(
                 shape = RoundedCornerShape(26.dp),
@@ -288,7 +357,7 @@ fun BattleScreen(
                     )
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = strings.mapName(game.map.id),
+                        text = strings.mapName(hud.map.id),
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -296,7 +365,7 @@ fun BattleScreen(
                     Spacer(Modifier.height(14.dp))
 
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val earned = game.calculatedStars
+                        val earned = hud.calculatedStars
                         for (i in 1..3) {
                             Icon(
                                 imageVector = Icons.Rounded.Star,
@@ -317,17 +386,19 @@ fun BattleScreen(
                             .padding(12.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly
                     ) {
-                        ResultStatChip(strings.statKills, "${game.totalKills}")
-                        ResultStatChip(strings.statCastleHp, "${game.castleHpPercent}%")
-                        if (isVictory) {
+                        ResultStatChip(strings.statKills, "${hud.totalKills}")
+                        ResultStatChip(strings.statCastleHp, "${hud.castleHpPercent}%")
+                        if (uiState.earnedGold > 0) {
                             ResultStatChip(strings.statGold, "+${uiState.earnedGold}")
+                        }
+                        if (isVictory && uiState.earnedGems > 0) {
                             ResultStatChip(strings.statGems, "+${uiState.earnedGems}")
                         }
                     }
 
                     Spacer(Modifier.height(16.dp))
 
-                    if (!isVictory && !game.rescueUsed) {
+                    if (!isVictory && !hud.rescueUsed) {
                         Button(
                             onClick = {
                                 onRescueCastleRequested {
@@ -356,16 +427,7 @@ fun BattleScreen(
                     ) {
                         OutlinedButton(
                             onClick = {
-                                if (!isVictory) {
-                                    onBattleFinished(
-                                        false,
-                                        0,
-                                        game.totalKills,
-                                        0,
-                                        uiState.earnedGold,
-                                        0
-                                    )
-                                }
+                                submitDefeatIfNeeded()
                                 onExitBattle()
                             },
                             modifier = Modifier
@@ -376,16 +438,7 @@ fun BattleScreen(
                         }
                         Button(
                             onClick = {
-                                if (!isVictory) {
-                                    onBattleFinished(
-                                        false,
-                                        0,
-                                        game.totalKills,
-                                        0,
-                                        uiState.earnedGold,
-                                        0
-                                    )
-                                }
+                                submitDefeatIfNeeded()
                                 onReplayBattle()
                             },
                             modifier = Modifier
@@ -432,20 +485,21 @@ private fun ResultStatChip(label: String, value: String) {
 
 @Composable
 private fun BattleTopHud(
-    remainingSec: Float,
+    remainingSecInt: Int,
     doubleEnergy: Boolean,
     castleHp: Int,
     maxCastleHp: Int,
     gold: Long,
     gems: Long,
     tipsVisible: Boolean,
+    musicEnabled: Boolean,
+    onToggleMusic: () -> Unit,
     onToggleTips: () -> Unit,
     onPauseClick: () -> Unit
 ) {
     val strings = LocalAppStrings.current
-    val secInt = ceil(remainingSec.toDouble()).toInt().coerceAtLeast(0)
-    val mins = secInt / 60
-    val secs = secInt % 60
+    val mins = remainingSecInt / 60
+    val secs = remainingSecInt % 60
     val timeFormatted = "%d:%02d".format(mins, secs)
 
     Surface(
@@ -548,6 +602,21 @@ private fun BattleTopHud(
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
+                    onClick = onToggleMusic,
+                    modifier = Modifier.testTag("battle_music_toggle_button")
+                ) {
+                    Icon(
+                        imageVector = if (musicEnabled) {
+                            Icons.AutoMirrored.Rounded.VolumeUp
+                        } else {
+                            Icons.AutoMirrored.Rounded.VolumeOff
+                        },
+                        contentDescription = "Toggle game music",
+                        tint = if (musicEnabled) Color(0xFF4AF2AF) else Color(0xFF8AA5BA),
+                        modifier = Modifier.size(21.dp)
+                    )
+                }
+                IconButton(
                     onClick = onToggleTips,
                     modifier = Modifier.testTag("toggle_battle_tips_button")
                 ) {
@@ -576,7 +645,7 @@ private fun BattleTopHud(
 
 @Composable
 private fun DefenseActionPopupBar(
-    defense: PlacedDefense,
+    defense: SelectedDefenseHud,
     currentEnergy: Float,
     onUpgrade: () -> Unit,
     onSell: () -> Unit,
@@ -656,13 +725,18 @@ private fun BattleBottomDeck(
     maxEnergy: Float,
     doubleEnergy: Boolean,
     selectedCard: DefenseType,
-    ultimateCharge: Float,
+    ultimateChargeInt: Int,
     selectedUltimate: UltimateSkillType,
     onSelectCard: (DefenseType) -> Unit,
     onTriggerUltimate: () -> Unit,
     onSwitchUltimate: () -> Unit
 ) {
     val strings = LocalAppStrings.current
+    val animatedEnergyProgress by animateFloatAsState(
+        targetValue = (energy / maxEnergy).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 120),
+        label = "elixir_bar_progress"
+    )
     Surface(
         color = Color(0xFF0C1D2E),
         tonalElevation = 8.dp,
@@ -697,7 +771,7 @@ private fun BattleBottomDeck(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     LinearProgressIndicator(
-                        progress = { (energy / maxEnergy).coerceIn(0f, 1f) },
+                        progress = { animatedEnergyProgress },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(12.dp)
@@ -738,7 +812,7 @@ private fun BattleBottomDeck(
                     )
                 }
 
-                val ultReady = ultimateCharge >= 100f
+                val ultReady = ultimateChargeInt >= 100
                 val ultColor = if (selectedUltimate == UltimateSkillType.METEOR_SHOWER) {
                     Color(0xFFE65100)
                 } else {
@@ -774,7 +848,7 @@ private fun BattleBottomDeck(
                                 modifier = Modifier.size(22.dp)
                             )
                             Text(
-                                text = "${ultimateCharge.toInt()}%",
+                                text = "$ultimateChargeInt%",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (ultReady) Color(0xFFFFF59D) else Color(0xFF9EB4C7),
                                 fontSize = 10.sp

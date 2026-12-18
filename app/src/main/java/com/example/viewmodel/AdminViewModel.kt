@@ -116,6 +116,10 @@ class AdminViewModel(
         _feedbackMessage.value = null
     }
 
+    fun postFeedback(message: String) {
+        _feedbackMessage.value = message
+    }
+
     fun triggerManualScan(strings: AppStrings) {
         if (_isScanning.value) return
         viewModelScope.launch {

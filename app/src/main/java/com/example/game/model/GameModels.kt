@@ -193,6 +193,7 @@ data class EnemyEntity(
     val maxHp: Float,
     val pathProgress: Float,
     val slowTimerSec: Float = 0f,
+    val slowFactor: Float = 0.55f,
     val hitFlashSec: Float = 0f,
     val flying: Boolean = type.flying
 )

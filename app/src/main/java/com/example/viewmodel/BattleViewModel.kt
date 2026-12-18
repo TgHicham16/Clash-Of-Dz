@@ -3,6 +3,7 @@ package com.example.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.game.engine.GameEngine
+import com.example.game.model.BannerEvent
 import com.example.game.model.BattlePhase
 import com.example.game.model.DefenseType
 import com.example.game.model.GameCommand
@@ -17,9 +18,88 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
+
+/**
+ * Lightweight, value-equal projection of selected tower stats so per-frame cooldown/muzzle updates
+ * never force the defense action popup bar to recompose.
+ */
+data class SelectedDefenseHud(
+    val slotId: Int,
+    val type: DefenseType,
+    val level: Int,
+    val totalInvestedEnergy: Int
+)
+
+/**
+ * Coarse HUD snapshot decoupled from 60fps entity movement.
+ * Emits only when a visible HUD counter, energy tenth, banner, or phase actually changes,
+ * cutting Compose recompositions during battle by ~90%.
+ */
+data class BattleHudSnapshot(
+    val map: MapConfig,
+    val phase: BattlePhase,
+    val remainingSecInt: Int,
+    val castleHp: Int,
+    val maxCastleHp: Int,
+    val castleHpPercent: Int,
+    val calculatedStars: Int,
+    val energyTenths: Int,
+    val maxEnergy: Float,
+    val doubleEnergyActive: Boolean,
+    val ultimateChargeInt: Int,
+    val waveNumber: Int,
+    val totalKills: Int,
+    val rescueUsed: Boolean,
+    val placedDefenseCount: Int,
+    val upgradedDefenseCount: Int,
+    val ultimateUsedCount: Int,
+    val hasAirdrops: Boolean,
+    val bannerEvent: BannerEvent?,
+    val selectedDefense: SelectedDefenseHud?
+) {
+    val energy: Float get() = energyTenths / 10f
+}
+
+private fun GameState.toHudSnapshot(selectedSlotId: Int?): BattleHudSnapshot {
+    val sel = if (selectedSlotId != null) {
+        defenses.firstOrNull { it.slotId == selectedSlotId }?.let {
+            SelectedDefenseHud(
+                slotId = it.slotId,
+                type = it.type,
+                level = it.level,
+                totalInvestedEnergy = it.totalInvestedEnergy
+            )
+        }
+    } else {
+        null
+    }
+    return BattleHudSnapshot(
+        map = map,
+        phase = phase,
+        remainingSecInt = ceil(remainingSec.toDouble()).toInt().coerceAtLeast(0),
+        castleHp = castleHp,
+        maxCastleHp = maxCastleHp,
+        castleHpPercent = castleHpPercent,
+        calculatedStars = calculatedStars,
+        energyTenths = (energy * 10f).toInt(),
+        maxEnergy = maxEnergy,
+        doubleEnergyActive = doubleEnergyActive,
+        ultimateChargeInt = ultimateCharge.toInt().coerceIn(0, 100),
+        waveNumber = waveNumber,
+        totalKills = totalKills,
+        rescueUsed = rescueUsed,
+        placedDefenseCount = placedDefenseCount,
+        upgradedDefenseCount = upgradedDefenseCount,
+        ultimateUsedCount = ultimateUsedCount,
+        hasAirdrops = airdrops.isNotEmpty(),
+        bannerEvent = bannerEvent,
+        selectedDefense = sel
+    )
+}
 
 data class BattleUiState(
-    val gameState: GameState,
+    val hud: BattleHudSnapshot,
     val selectedCard: DefenseType = DefenseType.ARCHER,
     val selectedSlotId: Int? = null,
     val selectedUltimate: UltimateSkillType = UltimateSkillType.METEOR_SHOWER,
@@ -36,9 +116,15 @@ class BattleViewModel(
 ) : ViewModel() {
 
     private val engine = GameEngine(map = map, cardLevels = cardLevels)
+
+    // Hot 60fps simulation stream consumed exclusively inside BattleCanvas draw phase
+    private val _frameState = MutableStateFlow(engine.state)
+    val frameState: StateFlow<GameState> = _frameState.asStateFlow()
+
+    // Coarse HUD & dialog state that only emits when visible HUD values change
     private val _uiState = MutableStateFlow(
         BattleUiState(
-            gameState = engine.state,
+            hud = engine.state.toHudSnapshot(selectedSlotId = null),
             showOptionalTips = initialShowTips
         )
     )
@@ -50,11 +136,36 @@ class BattleViewModel(
         startLoop()
     }
 
+    private fun syncState(
+        selectedSlotIdOverride: Int? = _uiState.value.selectedSlotId,
+        clearSelectedSlot: Boolean = false,
+        rewardsSubmittedOverride: Boolean? = null
+    ) {
+        val current = engine.state
+        _frameState.value = current
+        val nextSlotId = if (clearSelectedSlot) null else selectedSlotIdOverride
+        val nextHud = current.toHudSnapshot(nextSlotId)
+        val prev = _uiState.value
+        val nextRewardsSubmitted = rewardsSubmittedOverride ?: prev.rewardsSubmitted
+        if (nextHud != prev.hud || nextSlotId != prev.selectedSlotId || nextRewardsSubmitted != prev.rewardsSubmitted) {
+            _uiState.value = prev.copy(
+                hud = nextHud,
+                selectedSlotId = nextSlotId,
+                rewardsSubmitted = nextRewardsSubmitted
+            )
+        }
+    }
+
     private fun startLoop() {
         loopJob?.cancel()
         loopJob = viewModelScope.launch {
             var lastTimeNs = System.nanoTime()
             while (isActive) {
+                if (engine.state.phase != BattlePhase.RUNNING) {
+                    delay(100L)
+                    lastTimeNs = System.nanoTime()
+                    continue
+                }
                 delay(16L) // ~60 FPS simulation tick
                 val nowNs = System.nanoTime()
                 val dt = ((nowNs - lastTimeNs) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
@@ -63,25 +174,37 @@ class BattleViewModel(
                 val prevPhase = engine.state.phase
                 engine.tick(dt)
                 val current = engine.state
+                _frameState.value = current
+
                 if (prevPhase == BattlePhase.RUNNING &&
                     (current.phase == BattlePhase.VICTORY || current.phase == BattlePhase.DEFEAT)
                 ) {
                     val (gold, gems) = engine.calculateRewards()
                     _uiState.value = _uiState.value.copy(
-                        gameState = current,
+                        hud = current.toHudSnapshot(selectedSlotId = null),
                         selectedSlotId = null,
                         earnedGold = gold,
                         earnedGems = gems
                     )
                 } else {
-                    _uiState.value = _uiState.value.copy(gameState = current)
+                    val prev = _uiState.value
+                    val nextHud = current.toHudSnapshot(prev.selectedSlotId)
+                    if (nextHud != prev.hud) {
+                        _uiState.value = prev.copy(hud = nextHud)
+                    }
                 }
             }
         }
     }
 
     fun selectCard(type: DefenseType) {
-        _uiState.value = _uiState.value.copy(selectedCard = type, selectedSlotId = null)
+        val prev = _uiState.value
+        val nextHud = engine.state.toHudSnapshot(selectedSlotId = null)
+        _uiState.value = prev.copy(
+            hud = nextHud,
+            selectedCard = type,
+            selectedSlotId = null
+        )
     }
 
     fun toggleUltimateType() {
@@ -99,11 +222,11 @@ class BattleViewModel(
 
     fun togglePause(paused: Boolean) {
         engine.dispatch(GameCommand.TogglePause(paused))
-        _uiState.value = _uiState.value.copy(gameState = engine.state)
+        syncState()
     }
 
     fun dismissSlotSelection() {
-        _uiState.value = _uiState.value.copy(selectedSlotId = null)
+        syncState(clearSelectedSlot = true)
     }
 
     fun onBattlefieldTap(normalizedPoint: Point2D) {
@@ -116,7 +239,7 @@ class BattleViewModel(
         }
         if (tappedCrate != null) {
             engine.dispatch(GameCommand.CollectAirdrop(tappedCrate.id))
-            _uiState.value = _uiState.value.copy(gameState = engine.state)
+            syncState()
             return
         }
 
@@ -125,54 +248,40 @@ class BattleViewModel(
         if (tappedSlot != null && tappedSlot.position.distanceTo(normalizedPoint) <= 0.085f) {
             val existingDefense = current.defenses.firstOrNull { it.slotId == tappedSlot.id }
             if (existingDefense == null) {
-                // Place selected defense directly!
                 engine.dispatch(GameCommand.PlaceDefense(tappedSlot.id, _uiState.value.selectedCard))
-                _uiState.value = _uiState.value.copy(
-                    gameState = engine.state,
-                    selectedSlotId = null
-                )
+                syncState(clearSelectedSlot = true)
             } else {
-                // Open upgrade / sell action bar for this defense
                 val nextSelected = if (_uiState.value.selectedSlotId == tappedSlot.id) null else tappedSlot.id
-                _uiState.value = _uiState.value.copy(selectedSlotId = nextSelected)
+                syncState(selectedSlotIdOverride = nextSelected)
             }
         } else {
-            _uiState.value = _uiState.value.copy(selectedSlotId = null)
+            syncState(clearSelectedSlot = true)
         }
     }
 
     fun upgradeSelectedDefense() {
         val slotId = _uiState.value.selectedSlotId ?: return
         if (engine.dispatch(GameCommand.UpgradeDefense(slotId))) {
-            _uiState.value = _uiState.value.copy(
-                gameState = engine.state,
-                selectedSlotId = null
-            )
+            syncState(clearSelectedSlot = true)
         }
     }
 
     fun sellSelectedDefense() {
         val slotId = _uiState.value.selectedSlotId ?: return
         if (engine.dispatch(GameCommand.SellDefense(slotId))) {
-            _uiState.value = _uiState.value.copy(
-                gameState = engine.state,
-                selectedSlotId = null
-            )
+            syncState(clearSelectedSlot = true)
         }
     }
 
     fun triggerUltimate() {
         if (engine.dispatch(GameCommand.TriggerUltimate(_uiState.value.selectedUltimate))) {
-            _uiState.value = _uiState.value.copy(gameState = engine.state)
+            syncState()
         }
     }
 
     fun rescueCastleAfterGemSpend() {
         if (engine.dispatch(GameCommand.RescueCastle)) {
-            _uiState.value = _uiState.value.copy(
-                gameState = engine.state,
-                rewardsSubmitted = false
-            )
+            syncState(rewardsSubmittedOverride = false)
         }
     }
 

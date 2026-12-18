@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Lock
@@ -62,6 +64,8 @@ import com.example.ui.tutorial.OptionalGuideWelcomeCard
 @Composable
 fun MapsTabScreen(
     profile: PlayerProfile,
+    musicEnabled: Boolean,
+    onToggleMusic: () -> Unit,
     onPlayMap: (MapConfig) -> Unit,
     onOpenGuide: () -> Unit,
     onSkipGuide: () -> Unit,
@@ -129,23 +133,48 @@ fun MapsTabScreen(
                                         value = "${profile.totalStars}/15"
                                     )
                                 }
-                                IconButton(
-                                    onClick = onOpenGuide,
-                                    modifier = Modifier.testTag("home_open_guide_button")
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .clip(CircleShape)
-                                            .background(Color(0xAA0E2338)),
-                                        contentAlignment = Alignment.Center
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    IconButton(
+                                        onClick = onToggleMusic,
+                                        modifier = Modifier.testTag("home_music_toggle_button")
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.HelpOutline,
-                                            contentDescription = strings.newPlayerGuideBtn,
-                                            tint = HeritageGold,
-                                            modifier = Modifier.size(22.dp)
-                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xAA0E2338)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (musicEnabled) {
+                                                    Icons.AutoMirrored.Rounded.VolumeUp
+                                                } else {
+                                                    Icons.AutoMirrored.Rounded.VolumeOff
+                                                },
+                                                contentDescription = "Toggle game music",
+                                                tint = if (musicEnabled) Color(0xFF4AF2AF) else Color(0xFFA0B5C7),
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = onOpenGuide,
+                                        modifier = Modifier.testTag("home_open_guide_button")
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(36.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xAA0E2338)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.HelpOutline,
+                                                contentDescription = strings.newPlayerGuideBtn,
+                                                tint = HeritageGold,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
