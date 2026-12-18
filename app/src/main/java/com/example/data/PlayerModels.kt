@@ -12,6 +12,7 @@ data class PlayerProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val email: String = "",
+    val phone: String = "",
     val playerTag: String = "",
     val displayName: String = "Commander DZ",
     val firstName: String = "",

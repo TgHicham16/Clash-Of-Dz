@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "231033800630",
+    "project_id": "clash-of-dz",
+    "storage_bucket": "clash-of-dz.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:231033800630:android:316adf5934227adf23e317",
+        "android_client_info": {
+          "package_name": "com.hicham.clashofdz"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "231033800630-0vgf76b0dk8sat7c969sluhp6bjv8e5g.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBns_xIll4uoJulcp0M8yuGj994mUxo8wg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "231033800630-0vgf76b0dk8sat7c969sluhp6bjv8e5g.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

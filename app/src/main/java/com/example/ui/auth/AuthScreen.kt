@@ -76,9 +76,17 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.Phone
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.KeyboardType
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
+import com.example.auth.onPhoneSignInClicked
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.ui.theme.CasbahDeepNavy
@@ -110,6 +118,8 @@ fun AuthScreen(
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var showPhoneDialog by remember { mutableStateOf(false) }
+    var phoneNumberInput by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -491,91 +501,169 @@ fun AuthScreen(
                 }
 
                 val buttonShape = RoundedCornerShape(18.dp)
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(60.dp)
-                        .shadow(14.dp, buttonShape, ambientColor = Color(0x8813B874), spotColor = Color(0x9934E89E))
-                        .clip(buttonShape)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = if (!isLoading) {
-                                    listOf(
-                                        Color(0xFF20C581),
-                                        Color(0xFF119660),
-                                        Color(0xFF0A6D45)
-                                    )
-                                } else {
-                                    listOf(
-                                        Color(0xFF1A6D4E),
-                                        Color(0xFF124D37)
-                                    )
-                                }
-                            )
-                        )
-                        .border(
-                            width = 2.dp,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(Color(0xFF9DFCD3), Color(0xFF26B87E))
-                            ),
-                            shape = buttonShape
-                        )
-                        .clickable(enabled = !isLoading) {
-                            errorMessage = null
-                            isLoading = true
-                            onGoogleSignInClicked(
-                                context = context,
-                                credentialManager = credentialManager,
-                                onAuthSuccess = {
-                                    isLoading = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                },
-                                scope = scope,
-                                onAuthCancelled = {
-                                    isLoading = false
-                                }
-                            )
-                        }
-                        .testTag("google_sign_in_button"),
-                    contentAlignment = Alignment.Center
+
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
+                    // Google / Gmail Sign-In Button
                     Box(
                         modifier = Modifier
-                            .align(Alignment.TopCenter)
                             .fillMaxWidth()
-                            .height(22.dp)
+                            .height(54.dp)
+                            .shadow(12.dp, buttonShape, ambientColor = Color(0x8813B874), spotColor = Color(0x9934E89E))
+                            .clip(buttonShape)
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color(0x3BFFFFFF), Color.Transparent)
+                                    colors = if (!isLoading) {
+                                        listOf(
+                                            Color(0xFF20C581),
+                                            Color(0xFF119660),
+                                            Color(0xFF0A6D45)
+                                        )
+                                    } else {
+                                        listOf(
+                                            Color(0xFF1A6D4E),
+                                            Color(0xFF124D37)
+                                        )
+                                    }
                                 )
                             )
-                    )
-
-                    if (isLoading) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(26.dp),
-                            color = Color(0xFFD5FFEC),
-                            strokeWidth = 2.8.dp
+                            .border(
+                                width = 2.dp,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF9DFCD3), Color(0xFF26B87E))
+                                ),
+                                shape = buttonShape
+                            )
+                            .clickable(enabled = !isLoading) {
+                                errorMessage = null
+                                isLoading = true
+                                onGoogleSignInClicked(
+                                    context = context,
+                                    credentialManager = credentialManager,
+                                    onAuthSuccess = {
+                                        isLoading = false
+                                        onAuthSuccess()
+                                    },
+                                    onAuthError = { msg ->
+                                        isLoading = false
+                                        errorMessage = msg
+                                    },
+                                    scope = scope,
+                                    onAuthCancelled = {
+                                        isLoading = false
+                                    }
+                                )
+                            }
+                            .testTag("google_sign_in_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(20.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0x3BFFFFFF), Color.Transparent)
+                                    )
+                                )
                         )
-                    } else {
+
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(24.dp),
+                                color = Color(0xFFD5FFEC),
+                                strokeWidth = 2.5.dp
+                            )
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AccountCircle,
+                                    contentDescription = null,
+                                    tint = Color(0xFFE0FFF2),
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Text(
+                                    text = strings.signInGoogle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White,
+                                    letterSpacing = 0.4.sp
+                                )
+                            }
+                        }
+                    }
+
+                    // Phone Number Sign-In Button
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .shadow(12.dp, buttonShape, ambientColor = Color(0x88D4AF37), spotColor = Color(0x99FFD700))
+                            .clip(buttonShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = if (!isLoading) {
+                                        listOf(
+                                            Color(0xFFD4AF37),
+                                            Color(0xFFB8860B),
+                                            Color(0xFF7A5900)
+                                        )
+                                    } else {
+                                        listOf(
+                                            Color(0xFF7A5900),
+                                            Color(0xFF4D3800)
+                                        )
+                                    }
+                                )
+                            )
+                            .border(
+                                width = 2.dp,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(Color(0xFFFFF1B0), Color(0xFFD4AF37))
+                                ),
+                                shape = buttonShape
+                            )
+                            .clickable(enabled = !isLoading) {
+                                errorMessage = null
+                                showPhoneDialog = true
+                            }
+                            .testTag("phone_sign_in_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(20.dp)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0x3BFFFFFF), Color.Transparent)
+                                    )
+                                )
+                        )
+
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
                             modifier = Modifier.padding(horizontal = 16.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AccountCircle,
+                                imageVector = Icons.Rounded.Phone,
                                 contentDescription = null,
-                                tint = Color(0xFFE0FFF2),
-                                modifier = Modifier.size(26.dp)
+                                tint = Color(0xFFFFFCEB),
+                                modifier = Modifier.size(24.dp)
                             )
                             Spacer(Modifier.width(10.dp))
                             Text(
-                                text = strings.signInGoogle,
+                                text = strings.signInPhone,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = Color.White,
@@ -584,6 +672,85 @@ fun AuthScreen(
                         }
                     }
                 }
+
+    if (showPhoneDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isLoading) showPhoneDialog = false },
+            containerColor = Color(0xFF102030),
+            titleContentColor = HeritageGold,
+            textContentColor = Color.White,
+            shape = RoundedCornerShape(22.dp),
+            title = {
+                Text(
+                    text = strings.enterPhoneNumberTitle,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = phoneNumberInput,
+                        onValueChange = { phoneNumberInput = it },
+                        placeholder = { Text(strings.phoneNumberHint, color = Color.Gray) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Phone,
+                                contentDescription = null,
+                                tint = HeritageGold
+                            )
+                        },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = HeritageGold,
+                            unfocusedBorderColor = Color(0xFF304558),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (phoneNumberInput.trim().length >= 6) {
+                            showPhoneDialog = false
+                            isLoading = true
+                            errorMessage = null
+                            onPhoneSignInClicked(
+                                context = context,
+                                rawPhoneNumber = phoneNumberInput,
+                                onAuthSuccess = {
+                                    isLoading = false
+                                    onAuthSuccess()
+                                },
+                                onAuthError = { msg ->
+                                    isLoading = false
+                                    errorMessage = msg
+                                },
+                                scope = scope
+                            )
+                        } else {
+                            errorMessage = "يرجى إدخال رقم هاتف صحيح."
+                        }
+                    },
+                    enabled = !isLoading
+                ) {
+                    Text(strings.submitPhoneAuth, color = HeritageGold, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showPhoneDialog = false },
+                    enabled = !isLoading
+                ) {
+                    Text(strings.cancel, color = Color.LightGray)
+                }
+            }
+        )
+    }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
