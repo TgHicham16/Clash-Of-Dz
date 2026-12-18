@@ -101,6 +101,11 @@ import kotlin.math.sin
 import com.google.i18n.phonenumbers.PhoneNumberUtil
 import java.util.Locale
 
+private fun countryFlag(region: String): String =
+    region.uppercase(Locale.ROOT).map { char ->
+        String(Character.toChars(0x1F1E6 + (char.code - 'A'.code)))
+    }.joinToString("")
+
 private data class EmberSpec(
     val xFraction: Float,
     val speed: Float,
@@ -680,7 +685,7 @@ fun AuthScreen(
                         ) {
                             val dialCode = phoneNumberUtil.getCountryCodeForRegion(selectedPhoneRegion)
                             Text(
-                                text = "${Locale("", selectedPhoneRegion).displayCountry} (+${dialCode})",
+                                text = "${countryFlag(selectedPhoneRegion)} ${Locale("", selectedPhoneRegion).displayCountry} (+${dialCode})",
                                 color = Color.White
                             )
                         }
@@ -691,7 +696,7 @@ fun AuthScreen(
                             phoneCountries.forEach { (region, dialCode) ->
                                 DropdownMenuItem(
                                     text = {
-                                        Text("${Locale("", region).displayCountry} (+${dialCode})")
+                                        Text("${countryFlag(region)} ${Locale("", region).displayCountry} (+${dialCode})")
                                     },
                                     onClick = {
                                         selectedPhoneRegion = region
@@ -722,6 +727,13 @@ fun AuthScreen(
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    if (errorMessage != null) {
+                        Text(
+                            text = errorMessage.orEmpty(),
+                            color = EnemyCoralRed,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     Text(
                         text = "اختر الدولة أولاً، ثم أدخل رقمك المحلي. سنرسل رمز تحقق عبر SMS.",
                         color = Color(0xFFB5CCE0),
