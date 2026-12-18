@@ -182,7 +182,7 @@ fun startPhoneVerification(
         override fun onVerificationCompleted(credential: PhoneAuthCredential) {
             scope.launch {
                 try {
-                    Firebase.auth.signInWithCredential(credential).await()
+                    signInOrLinkCredential(credential)
                     onVerified()
                 } catch (e: CancellationException) {
                     throw e
