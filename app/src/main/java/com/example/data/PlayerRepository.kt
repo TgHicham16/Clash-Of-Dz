@@ -30,6 +30,8 @@ class PlayerRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
+    val globalCommunity: GlobalCommunityRepository = GlobalCommunityRepository(db, auth)
+
     constructor(context: Context) : this(
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
@@ -150,6 +152,7 @@ class PlayerRepository(
             if (!existing.exists()) {
                 val safeName = (defaultName?.trim()?.takeIf { it.isNotEmpty() } ?: "Commander DZ")
                     .take(30)
+                val detectedCountry = WorldCountries.detectFromDeviceLocale()
                 val today = todayKey()
                 val (encryptedVault, vaultSeal) = SecureVault.sealPlayerSnapshot(
                     userId = uid,
@@ -161,7 +164,10 @@ class PlayerRepository(
                     cannonLvl = 1L,
                     frostLvl = 1L,
                     lightningLvl = 1L,
-                    equippedSkin = "classic"
+                    equippedSkin = "classic",
+                    countryCode = detectedCountry,
+                    heroLevel = 1L,
+                    bestEndlessWave = 0L
                 )
                 val payload = mapOf(
                     "userId" to uid,
@@ -175,6 +181,12 @@ class PlayerRepository(
                     "bio" to "",
                     "avatarKey" to "commander",
                     "customAvatarBase64" to "",
+                    "countryCode" to detectedCountry,
+                    "heroLevel" to 1L,
+                    "bestEndlessWave" to 0L,
+                    "claimedCodexIds" to emptyList<String>(),
+                    "clanId" to "",
+                    "clanName" to "",
                     "pinnedAchievementIds" to emptyList<String>(),
                     "legalConsentVersion" to legalConsentVersion.take(20),
                     "legalAcceptedAtMs" to legalAcceptedAtMs.coerceAtLeast(0L),
@@ -223,7 +235,8 @@ class PlayerRepository(
                     userId = uid,
                     email = userEmail,
                     playerTag = playerTag,
-                    displayName = safeName
+                    displayName = safeName,
+                    countryCode = detectedCountry
                 )
                 syncPublicProfileBestEffort(createdProfile, 0)
             } else {
@@ -272,6 +285,7 @@ class PlayerRepository(
         val pinned = profile.pinnedAchievementIds.filter { it in unlocked }.take(4)
         val safeAge = if (profile.age in 10L..99L) profile.age else 0L
         val safeGender = if (profile.gender in setOf("unspecified", "male", "female")) profile.gender else "unspecified"
+        val safeCountry = WorldCountries.byCode(profile.countryCode).code
         val publicPayload = mapOf(
             "userId" to uid,
             "playerTag" to tag,
@@ -283,6 +297,10 @@ class PlayerRepository(
             "bio" to profile.bio.trim().take(80),
             "avatarKey" to profile.avatarKey.trim().ifEmpty { "commander" }.take(32),
             "customAvatarBase64" to profile.customAvatarBase64.take(45000),
+            "countryCode" to safeCountry,
+            "heroLevel" to profile.heroLevel.coerceIn(1L, 5L),
+            "bestEndlessWave" to profile.bestEndlessWave.coerceIn(0L, 100L),
+            "clanName" to profile.clanName.trim().take(30),
             "level" to profile.level.coerceIn(1L, 100L),
             "totalWins" to profile.totalWins.coerceIn(0L, 1_000_000L),
             "totalKills" to profile.totalKills.coerceIn(0L, 10_000_000L),
@@ -294,6 +312,7 @@ class PlayerRepository(
         runCatching {
             db.collection("public_profiles").document(tag).set(publicPayload).await()
         }
+        globalCommunity.syncLeaderboardEntryBestEffort(profile.copy(countryCode = safeCountry))
     }
 
     suspend fun updateProfileIdentity(
@@ -323,7 +342,8 @@ class PlayerRepository(
         bio: String,
         avatarKey: String,
         customAvatarBase64: String,
-        friendCount: Int
+        friendCount: Int,
+        countryCode: String = profile.countryCode
     ): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
@@ -337,6 +357,7 @@ class PlayerRepository(
             val cleanBio = bio.trim().take(80)
             val safeAvatar = avatarKey.trim().take(32).ifEmpty { "commander" }
             val safePhoto = customAvatarBase64.take(45000)
+            val safeCountry = WorldCountries.byCode(countryCode).code
             val tag = profile.playerTag.ifBlank { generateDeterministicPlayerTag(uid) }
 
             val (encryptedVault, vaultSeal) = SecureVault.sealPlayerSnapshot(
@@ -349,7 +370,11 @@ class PlayerRepository(
                 cannonLvl = profile.cannonCardLevel,
                 frostLvl = profile.frostCardLevel,
                 lightningLvl = profile.lightningCardLevel,
-                equippedSkin = profile.equippedSkin
+                equippedSkin = profile.equippedSkin,
+                countryCode = safeCountry,
+                heroLevel = profile.heroLevel,
+                bestEndlessWave = profile.bestEndlessWave,
+                clanId = profile.clanId
             )
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
@@ -364,6 +389,7 @@ class PlayerRepository(
                     "bio" to cleanBio,
                     "avatarKey" to safeAvatar,
                     "customAvatarBase64" to safePhoto,
+                    "countryCode" to safeCountry,
                     "encryptedVault" to encryptedVault,
                     "vaultSeal" to vaultSeal,
                     "updatedAt" to FieldValue.serverTimestamp()
@@ -380,7 +406,8 @@ class PlayerRepository(
                     gender = safeGender,
                     bio = cleanBio,
                     avatarKey = safeAvatar,
-                    customAvatarBase64 = safePhoto
+                    customAvatarBase64 = safePhoto,
+                    countryCode = safeCountry
                 ),
                 friendCount
             )
@@ -529,6 +556,9 @@ class PlayerRepository(
                     db.collection("public_profiles").document(playerTag).delete().await()
                 }
             }
+            runCatching {
+                db.collection("leaderboard").document(uid).delete().await()
+            }
             val userRef = db.collection("users").document(uid)
             docPath = userRef.path
             userRef.delete().await()
@@ -570,7 +600,8 @@ class PlayerRepository(
         kills: Int,
         castleHpPercent: Int,
         rewardGold: Int,
-        rewardGems: Int
+        rewardGems: Int,
+        waveReached: Int = 0
     ): Result<Unit> {
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
@@ -578,11 +609,13 @@ class PlayerRepository(
             val wallet = MaskedWallet.of(profile.gold, profile.gems)
             check(wallet.isIntact) { "Currency integrity check failed." }
 
-            val safeStars = stars.coerceIn(0, 3)
+            val isEndless = mapId == "endless"
+            val safeStars = if (isEndless) 0 else stars.coerceIn(0, 3)
             val safeKills = kills.coerceIn(0, 200)
             val safeHp = castleHpPercent.coerceIn(0, 100)
             val safeGold = rewardGold.coerceIn(0, 500)
             val safeGems = rewardGems.coerceIn(0, 60)
+            val safeWave = waveReached.coerceIn(0, 100)
             val today = todayKey()
             val resetDaily = profile.dailyResetDayKey != today
 
@@ -592,8 +625,13 @@ class PlayerRepository(
             val newTassili = if (mapId == "tassili") maxOf(profile.tassiliStars, safeStars.toLong()) else profile.tassiliStars
             val newDjurdjura = if (mapId == "djurdjura") maxOf(profile.djurdjuraStars, safeStars.toLong()) else profile.djurdjuraStars
             val newTotalStars = (newCasbah + newConstantine + newTimgad + newTassili + newDjurdjura).coerceIn(0L, 15L)
+            val newBestEndless = if (isEndless) {
+                maxOf(profile.bestEndlessWave, safeWave.toLong()).coerceIn(0L, 100L)
+            } else {
+                profile.bestEndlessWave
+            }
 
-            val xpGain = ((if (won) 60L + safeStars * 25L else 20L) + safeKills).coerceAtMost(400L)
+            val xpGain = ((if (won) 60L + safeStars * 25L else if (isEndless) safeWave * 15L else 20L) + safeKills).coerceAtMost(400L)
             val newXp = (profile.xp + xpGain).coerceAtMost(10_000_000L)
             val newLevel = (1L + newXp / 200L).coerceIn(1L, 100L)
             val newGold = (wallet.gold + safeGold).coerceAtMost(10_000_000L)
@@ -613,7 +651,11 @@ class PlayerRepository(
                 cannonLvl = profile.cannonCardLevel,
                 frostLvl = profile.frostCardLevel,
                 lightningLvl = profile.lightningCardLevel,
-                equippedSkin = profile.equippedSkin
+                equippedSkin = profile.equippedSkin,
+                countryCode = profile.countryCode,
+                heroLevel = profile.heroLevel,
+                bestEndlessWave = newBestEndless,
+                clanId = profile.clanId
             )
 
             val userRef = db.collection("users").document(uid)
@@ -627,6 +669,7 @@ class PlayerRepository(
                     "totalWins" to (profile.totalWins + if (won) 1L else 0L).coerceAtMost(1_000_000L),
                     "totalKills" to (profile.totalKills + safeKills).coerceAtMost(10_000_000L),
                     "totalStars" to newTotalStars,
+                    "bestEndlessWave" to newBestEndless,
                     "casbahStars" to newCasbah,
                     "constantineStars" to newConstantine,
                     "timgadStars" to newTimgad,
@@ -665,6 +708,7 @@ class PlayerRepository(
                     totalWins = (profile.totalWins + if (won) 1L else 0L).coerceAtMost(1_000_000L),
                     totalKills = (profile.totalKills + safeKills).coerceAtMost(10_000_000L),
                     totalStars = newTotalStars,
+                    bestEndlessWave = newBestEndless,
                     casbahStars = newCasbah,
                     constantineStars = newConstantine,
                     timgadStars = newTimgad,
@@ -679,6 +723,115 @@ class PlayerRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun upgradeHero(profile: PlayerProfile): Result<Int> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val wallet = MaskedWallet.of(profile.gold, profile.gems)
+            check(wallet.isIntact) { "Currency integrity check failed." }
+            val currentLevel = profile.heroLevel.toInt().coerceIn(1, NumidianHeroConfig.MAX_LEVEL)
+            require(currentLevel < NumidianHeroConfig.MAX_LEVEL) { "Hero already at max level." }
+            val goldCost = NumidianHeroConfig.upgradeGoldCost(currentLevel).toLong()
+            require(wallet.gold >= goldCost) { "Not enough gold." }
+
+            val newGold = (wallet.gold - goldCost).coerceAtLeast(0L)
+            val nextLevel = (currentLevel + 1).toLong()
+            val today = todayKey()
+            val resetDaily = profile.dailyResetDayKey != today
+            val newDailyUpgrades = ((if (resetDaily) 0L else profile.dailyUpgrades) + 1L).coerceAtMost(1000L)
+
+            val (encryptedVault, vaultSeal) = SecureVault.sealPlayerSnapshot(
+                userId = uid,
+                displayName = profile.displayName,
+                gold = newGold,
+                gems = wallet.gems,
+                totalStars = profile.totalStars,
+                archerLvl = profile.archerCardLevel,
+                cannonLvl = profile.cannonCardLevel,
+                frostLvl = profile.frostCardLevel,
+                lightningLvl = profile.lightningCardLevel,
+                equippedSkin = profile.equippedSkin,
+                countryCode = profile.countryCode,
+                heroLevel = nextLevel,
+                bestEndlessWave = profile.bestEndlessWave,
+                clanId = profile.clanId
+            )
+
+            val userRef = db.collection("users").document(uid)
+            docPath = userRef.path
+            val updates = mutableMapOf<String, Any>(
+                "gold" to newGold,
+                "heroLevel" to nextLevel,
+                "dailyUpgrades" to newDailyUpgrades,
+                "dailyResetDayKey" to today,
+                "encryptedVault" to encryptedVault,
+                "vaultSeal" to vaultSeal,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (resetDaily) {
+                updates["claimedMissionIds"] = emptyList<String>()
+            }
+            userRef.update(updates).await()
+            syncPublicProfileBestEffort(profile.copy(gold = newGold, heroLevel = nextLevel), 0)
+            Result.success(nextLevel.toInt())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun claimCodexEntry(profile: PlayerProfile, entry: HeritageCodexEntry): Result<Int> {
+        var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
+        return try {
+            val uid = requireUserId()
+            val wallet = MaskedWallet.of(profile.gold, profile.gems)
+            check(wallet.isIntact) { "Currency integrity check failed." }
+            require(profile.totalStars >= entry.unlockStarsRequired.toLong()) { "CODEX_LOCKED" }
+            require(entry.id !in profile.claimedCodexIds) { "CODEX_ALREADY_CLAIMED" }
+
+            val rewardGems = entry.rewardGems.coerceIn(1, 20)
+            val newGems = (wallet.gems + rewardGems).coerceAtMost(1_000_000L)
+            val updatedCodex = (profile.claimedCodexIds + entry.id).distinct().take(10)
+
+            val (encryptedVault, vaultSeal) = SecureVault.sealPlayerSnapshot(
+                userId = uid,
+                displayName = profile.displayName,
+                gold = wallet.gold,
+                gems = newGems,
+                totalStars = profile.totalStars,
+                archerLvl = profile.archerCardLevel,
+                cannonLvl = profile.cannonCardLevel,
+                frostLvl = profile.frostCardLevel,
+                lightningLvl = profile.lightningCardLevel,
+                equippedSkin = profile.equippedSkin,
+                countryCode = profile.countryCode,
+                heroLevel = profile.heroLevel,
+                bestEndlessWave = profile.bestEndlessWave,
+                clanId = profile.clanId
+            )
+
+            val userRef = db.collection("users").document(uid)
+            docPath = userRef.path
+            userRef.update(
+                mapOf(
+                    "gems" to newGems,
+                    "claimedCodexIds" to updatedCodex,
+                    "encryptedVault" to encryptedVault,
+                    "vaultSeal" to vaultSeal,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+            Result.success(rewardGems)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, docPath)
             Result.failure(e)
         }
     }

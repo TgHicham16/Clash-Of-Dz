@@ -29,6 +29,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Security
@@ -127,6 +129,27 @@ fun AdminControlPanelScreen(
     adminViewModel: AdminViewModel,
     modifier: Modifier = Modifier
 ) {
+    OwnerVaultLockGate(
+        isOwner = adminViewModel.isOwner,
+        ownerEmail = AdminRepository.OWNER_EMAIL,
+        modifier = modifier
+    ) { onLockVault, onChangeVaultCode ->
+        AdminControlPanelContent(
+            adminViewModel = adminViewModel,
+            onLockVault = onLockVault,
+            onChangeVaultCode = onChangeVaultCode,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
+private fun AdminControlPanelContent(
+    adminViewModel: AdminViewModel,
+    onLockVault: () -> Unit,
+    onChangeVaultCode: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     val strings = LocalAppStrings.current
     val players by adminViewModel.players.collectAsStateWithLifecycle()
     val admins by adminViewModel.admins.collectAsStateWithLifecycle()
@@ -192,17 +215,41 @@ fun AdminControlPanelScreen(
                                     fontWeight = FontWeight.ExtraBold
                                 )
                             }
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = if (adminViewModel.isOwner) HeritageGold else AtlasEmerald
-                            ) {
-                                Text(
-                                    text = if (adminViewModel.isOwner) strings.adminRoleOwnerBadge else strings.adminRoleModeratorBadge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = if (adminViewModel.isOwner) CasbahDeepNavy else Color.White,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (adminViewModel.isOwner) {
+                                    IconButton(
+                                        onClick = onChangeVaultCode,
+                                        modifier = Modifier.testTag("owner_change_vault_code_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Key,
+                                            contentDescription = "Change Vault Passphrase",
+                                            tint = HeritageGold
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = onLockVault,
+                                        modifier = Modifier.testTag("owner_lock_vault_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Lock,
+                                            contentDescription = "Lock Owner Vault",
+                                            tint = Color.White
+                                        )
+                                    }
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (adminViewModel.isOwner) HeritageGold else AtlasEmerald
+                                ) {
+                                    Text(
+                                        text = if (adminViewModel.isOwner) strings.adminRoleOwnerBadge else strings.adminRoleModeratorBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = if (adminViewModel.isOwner) CasbahDeepNavy else Color.White,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                         }
 

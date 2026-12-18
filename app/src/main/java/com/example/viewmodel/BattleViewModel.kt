@@ -112,10 +112,11 @@ data class BattleUiState(
 class BattleViewModel(
     private val map: MapConfig,
     cardLevels: Map<DefenseType, Int>,
-    initialShowTips: Boolean
+    initialShowTips: Boolean,
+    heroLevel: Int = 1
 ) : ViewModel() {
 
-    private val engine = GameEngine(map = map, cardLevels = cardLevels)
+    private val engine = GameEngine(map = map, cardLevels = cardLevels, heroLevel = heroLevel)
 
     // Hot 60fps simulation stream consumed exclusively inside BattleCanvas draw phase
     private val _frameState = MutableStateFlow(engine.state)
@@ -208,10 +209,10 @@ class BattleViewModel(
     }
 
     fun toggleUltimateType() {
-        val next = if (_uiState.value.selectedUltimate == UltimateSkillType.METEOR_SHOWER) {
-            UltimateSkillType.FREEZE_SCREEN
-        } else {
-            UltimateSkillType.METEOR_SHOWER
+        val next = when (_uiState.value.selectedUltimate) {
+            UltimateSkillType.METEOR_SHOWER -> UltimateSkillType.FREEZE_SCREEN
+            UltimateSkillType.FREEZE_SCREEN -> UltimateSkillType.NUMIDIAN_CHARGE
+            UltimateSkillType.NUMIDIAN_CHARGE -> UltimateSkillType.METEOR_SHOWER
         }
         _uiState.value = _uiState.value.copy(selectedUltimate = next)
     }

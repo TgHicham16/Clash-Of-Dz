@@ -143,7 +143,11 @@ object SecureVault {
         cannonLvl: Long,
         frostLvl: Long,
         lightningLvl: Long,
-        equippedSkin: String
+        equippedSkin: String,
+        countryCode: String = "GL",
+        heroLevel: Long = 1L,
+        bestEndlessWave: Long = 0L,
+        clanId: String = ""
     ): Pair<String, String> {
         val json = JSONObject().apply {
             put("u", userId)
@@ -153,6 +157,10 @@ object SecureVault {
             put("s", totalStars)
             put("c", "$archerLvl,$cannonLvl,$frostLvl,$lightningLvl")
             put("k", equippedSkin)
+            put("cc", countryCode)
+            put("h", heroLevel)
+            put("ew", bestEndlessWave)
+            put("cl", clanId)
         }.toString()
         val encrypted = encryptString(json).take(2048)
         val seal = computeIntegritySeal(

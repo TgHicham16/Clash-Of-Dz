@@ -7,8 +7,12 @@ import com.example.ads.RewardedAdManager
 import com.example.billing.VerifiedGemPurchase
 import com.example.data.BattleRecord
 import com.example.data.CastleSkinInfo
+import com.example.data.ClanMemberEntry
+import com.example.data.ClanSummary
 import com.example.data.DailyMissionItem
 import com.example.data.FriendEntry
+import com.example.data.HeritageCodexEntry
+import com.example.data.LeaderboardEntry
 import com.example.data.PlayerProfile
 import com.example.data.PlayerRepository
 import com.example.data.PublicPlayerCard
@@ -16,6 +20,7 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +52,25 @@ class PlayerViewModel(
 
     private val _loadingFriendWall = MutableStateFlow(false)
     val loadingFriendWall: StateFlow<Boolean> = _loadingFriendWall.asStateFlow()
+
+    private val _leaderboardState = MutableStateFlow<UiState<List<LeaderboardEntry>>>(UiState.Loading)
+    val leaderboardState: StateFlow<UiState<List<LeaderboardEntry>>> = _leaderboardState.asStateFlow()
+
+    private val _clanMembersState = MutableStateFlow<List<ClanMemberEntry>>(emptyList())
+    val clanMembersState: StateFlow<List<ClanMemberEntry>> = _clanMembersState.asStateFlow()
+    private var clanMembersJob: Job? = null
+
+    val clansState: StateFlow<List<ClanSummary>> = repository.globalCommunity.observeClans()
+        .catch { error ->
+            if (error is CancellationException) throw error
+            Log.w(TAG, "Error observing clans", error)
+            emit(emptyList())
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000L),
+            initialValue = emptyList()
+        )
 
     val profileState: StateFlow<UiState<PlayerProfile>> = repository.observeProfile(currentUserId)
         .map<PlayerProfile?, UiState<PlayerProfile>> { profile ->
@@ -209,7 +233,8 @@ class PlayerViewModel(
         bio: String,
         avatarKey: String,
         customAvatarBase64: String,
-        strings: AppStrings
+        strings: AppStrings,
+        countryCode: String = profile.countryCode
     ) {
         viewModelScope.launch {
             repository.updateFullProfile(
@@ -222,7 +247,8 @@ class PlayerViewModel(
                 bio = bio,
                 avatarKey = avatarKey,
                 customAvatarBase64 = customAvatarBase64,
-                friendCount = friendsState.value.size
+                friendCount = friendsState.value.size,
+                countryCode = countryCode
             )
                 .onSuccess { _feedbackMessage.value = strings.msgProfileUpdated }
                 .onFailure { _feedbackMessage.value = it.localizedMessage ?: strings.cloudErrorTitle }
@@ -421,7 +447,8 @@ class PlayerViewModel(
         kills: Int,
         castleHpPercent: Int,
         rewardGold: Int,
-        rewardGems: Int
+        rewardGems: Int,
+        waveReached: Int = 0
     ) {
         viewModelScope.launch {
             repository.recordBattleResult(
@@ -432,10 +459,131 @@ class PlayerViewModel(
                 kills = kills,
                 castleHpPercent = castleHpPercent,
                 rewardGold = rewardGold,
-                rewardGems = rewardGems
+                rewardGems = rewardGems,
+                waveReached = waveReached
             ).onFailure {
                 _feedbackMessage.value = it.localizedMessage ?: "Cloud save error"
             }
+        }
+    }
+
+    fun refreshLeaderboard(countryFilter: String? = null) {
+        viewModelScope.launch {
+            _leaderboardState.value = UiState.Loading
+            repository.globalCommunity.fetchLeaderboard(countryFilter)
+                .onSuccess { _leaderboardState.value = UiState.Success(it) }
+                .onFailure { _leaderboardState.value = UiState.Error(it.localizedMessage ?: "Unable to load leaderboard.") }
+        }
+    }
+
+    fun observeMembersOfClan(clanId: String) {
+        clanMembersJob?.cancel()
+        if (clanId.isBlank()) {
+            _clanMembersState.value = emptyList()
+            return
+        }
+        clanMembersJob = viewModelScope.launch {
+            repository.globalCommunity.observeClanMembers(clanId).collect { members ->
+                _clanMembersState.value = members
+            }
+        }
+    }
+
+    fun upgradeHero(profile: PlayerProfile, strings: AppStrings) {
+        viewModelScope.launch {
+            repository.upgradeHero(profile)
+                .onSuccess { newLevel ->
+                    _feedbackMessage.value = when (strings.language) {
+                        AppLanguage.AR -> "⚔️ تم تطوير البطل يوغرطة إلى المستوى $newLevel!"
+                        AppLanguage.FR -> "⚔️ Héros Jugurtha amélioré au niveau $newLevel !"
+                        AppLanguage.ES -> "⚔️ ¡Héroe Jugurtha mejorado al nivel $newLevel!"
+                        AppLanguage.EN -> "⚔️ Hero Jugurtha upgraded to Level $newLevel!"
+                    }
+                }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: strings.cloudErrorTitle }
+        }
+    }
+
+    fun claimCodexEntry(profile: PlayerProfile, entry: HeritageCodexEntry, strings: AppStrings) {
+        viewModelScope.launch {
+            repository.claimCodexEntry(profile, entry)
+                .onSuccess { gems ->
+                    _feedbackMessage.value = when (strings.language) {
+                        AppLanguage.AR -> "🏛️ تم استلام +$gems جوهرة من موسوعة التراث!"
+                        AppLanguage.FR -> "🏛️ +$gems gemmes récupérées du Codex du Patrimoine !"
+                        AppLanguage.ES -> "🏛️ ¡+$gems gemas reclamadas del Códice del Patrimonio!"
+                        AppLanguage.EN -> "🏛️ Claimed +$gems Gems from the Heritage Codex!"
+                    }
+                }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: strings.cloudErrorTitle }
+        }
+    }
+
+    fun createClan(
+        profile: PlayerProfile,
+        name: String,
+        tag: String,
+        motto: String,
+        countryCode: String,
+        strings: AppStrings
+    ) {
+        viewModelScope.launch {
+            repository.globalCommunity.createClan(profile, name, tag, motto, countryCode)
+                .onSuccess { clan ->
+                    _feedbackMessage.value = when (strings.language) {
+                        AppLanguage.AR -> "🛡️ تم إنشاء قبيلة [${clan.tag}] ${clan.name} بنجاح!"
+                        AppLanguage.FR -> "🛡️ Clan [${clan.tag}] ${clan.name} créé !"
+                        AppLanguage.ES -> "🛡️ ¡Clan [${clan.tag}] ${clan.name} creado!"
+                        AppLanguage.EN -> "🛡️ Clan [${clan.tag}] ${clan.name} created!"
+                    }
+                }
+                .onFailure { err ->
+                    _feedbackMessage.value = when (err.message) {
+                        "INVALID_CLAN_NAME" -> when (strings.language) {
+                            AppLanguage.AR -> "اسم القبيلة يجب أن يحتوي على 3 أحرف على الأقل."
+                            AppLanguage.FR -> "Le nom du clan doit contenir au moins 3 caractères."
+                            AppLanguage.ES -> "El nombre del clan debe tener al menos 3 caracteres."
+                            AppLanguage.EN -> "Clan name must be at least 3 characters."
+                        }
+                        "INVALID_CLAN_TAG" -> when (strings.language) {
+                            AppLanguage.AR -> "رمز القبيلة يجب أن يكون من 2 إلى 5 أحرف أو أرقام إنجليزية."
+                            AppLanguage.FR -> "Le tag du clan doit contenir 2 à 5 lettres/chiffres."
+                            AppLanguage.ES -> "La etiqueta del clan debe tener 2 a 5 letras o números."
+                            AppLanguage.EN -> "Clan tag must be 2–5 letters/numbers."
+                        }
+                        else -> err.localizedMessage ?: strings.cloudErrorTitle
+                    }
+                }
+        }
+    }
+
+    fun joinClan(profile: PlayerProfile, clan: ClanSummary, strings: AppStrings) {
+        viewModelScope.launch {
+            repository.globalCommunity.joinClan(profile, clan)
+                .onSuccess {
+                    _feedbackMessage.value = when (strings.language) {
+                        AppLanguage.AR -> "🛡️ انضممت إلى قبيلة [${clan.tag}] ${clan.name}!"
+                        AppLanguage.FR -> "🛡️ Vous avez rejoint [${clan.tag}] ${clan.name} !"
+                        AppLanguage.ES -> "🛡️ ¡Te uniste a [${clan.tag}] ${clan.name}!"
+                        AppLanguage.EN -> "🛡️ Joined clan [${clan.tag}] ${clan.name}!"
+                    }
+                }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: strings.cloudErrorTitle }
+        }
+    }
+
+    fun leaveClan(profile: PlayerProfile, strings: AppStrings) {
+        viewModelScope.launch {
+            repository.globalCommunity.leaveClan(profile)
+                .onSuccess {
+                    _feedbackMessage.value = when (strings.language) {
+                        AppLanguage.AR -> "تمت مغادرة القبيلة."
+                        AppLanguage.FR -> "Vous avez quitté le clan."
+                        AppLanguage.ES -> "Has salido del clan."
+                        AppLanguage.EN -> "You have left the clan."
+                    }
+                }
+                .onFailure { _feedbackMessage.value = it.localizedMessage ?: strings.cloudErrorTitle }
         }
     }
 

@@ -550,3 +550,177 @@ test("Public player cards, Friends system & Profile customization: valid updates
   await assertSucceeds(bobDb.collection("users").doc(BOB_UID).collection("friends").doc("DZ-A7K9M2").delete());
 });
 
+test("Global Leaderboard, Clans, Endless/Hero/Codex & Owner Vault Passphrase Lock security rules", async () => {
+  const unauthDb = testEnv.unauthenticatedContext().firestore();
+  const ownerDb = testEnv.authenticatedContext(OWNER_UID, { email: OWNER_EMAIL, email_verified: true }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ALICE_EMAIL, email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: BOB_EMAIL, email_verified: true }).firestore();
+  const created = new Date(Date.now() - 10000);
+  const now = new Date(Date.now() - 1000);
+
+  // Assign Karim as delegated admin to verify even delegated admin CANNOT touch /owner_security/vault_lock
+  await assertSucceeds(
+    ownerDb.collection("admins").doc(ADMIN_EMAIL).set({
+      email: ADMIN_EMAIL,
+      displayName: "Karim Moderator",
+      role: "admin",
+      addedByEmail: OWNER_EMAIL,
+      createdAt: now,
+    })
+  );
+
+  // 1. Owner Vault Passphrase Lock (/owner_security/vault_lock): Owner-only!
+  const vaultPayload = {
+    ownerEmail: OWNER_EMAIL,
+    saltBase64: "MTIzNDU2Nzg5MDEyMzQ1Ng==",
+    hashBase64: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+    encryptedSeal: "QUVTMjU2R0NNX0VOQ1JZUFRFRF9WRVJJRklFUl9WRVJTSU9OXzE=",
+    iterations: 120000,
+    updatedAt: now,
+  };
+  await assertSucceeds(ownerDb.collection("owner_security").doc("vault_lock").set(vaultPayload));
+  await assertSucceeds(ownerDb.collection("owner_security").doc("vault_lock").get());
+  await assertFails(adminDb.collection("owner_security").doc("vault_lock").get());
+  await assertFails(aliceDb.collection("owner_security").doc("vault_lock").get());
+  await assertFails(unauthDb.collection("owner_security").doc("vault_lock").get());
+  await assertFails(adminDb.collection("owner_security").doc("vault_lock").set({ ...vaultPayload, ownerEmail: ADMIN_EMAIL }));
+  await assertFails(ownerDb.collection("owner_security").doc("vault_lock").delete());
+
+  // 2. Alice profile with countryCode, Hero Upgrade (spending gold), Codex Claim (+10 gems), and Endless Battle record
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      ...validProfilePayload(ALICE_UID, created, ALICE_EMAIL),
+      countryCode: "FR",
+      heroLevel: 1,
+      bestEndlessWave: 0,
+      claimedCodexIds: [],
+      clanId: "",
+      clanName: "",
+    })
+  );
+  // Hero upgrade with gold reduction succeeds
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      gold: 70,
+      heroLevel: 2,
+      updatedAt: now,
+    })
+  );
+  // Hero upgrade while inflating gold fails!
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      gold: 500,
+      heroLevel: 3,
+      updatedAt: now,
+    })
+  );
+  // Codex claim (+10 gems) & Endless wave record succeed
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      gems: 130,
+      claimedCodexIds: ["codex_casbah"],
+      bestEndlessWave: 7,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("battles").doc("endless_01").set({
+      userId: ALICE_UID,
+      mapId: "endless",
+      won: false,
+      stars: 0,
+      kills: 45,
+      castleHpPercent: 0,
+      rewardGold: 220,
+      rewardGems: 14,
+      createdAt: now,
+    })
+  );
+
+  // 3. Global Leaderboard (/leaderboard/{uid})
+  const lbEntry = {
+    userId: ALICE_UID,
+    playerTag: "DZ-A7K9M2",
+    displayName: "Amira Paris",
+    countryCode: "FR",
+    avatarKey: "commander",
+    level: 5,
+    totalStars: 12,
+    totalWins: 14,
+    bestEndlessWave: 7,
+    heroLevel: 2,
+    clanName: "",
+    score: 1670,
+    updatedAt: now,
+  };
+  await assertSucceeds(aliceDb.collection("leaderboard").doc(ALICE_UID).set(lbEntry));
+  await assertSucceeds(bobDb.collection("leaderboard").get());
+  await assertFails(unauthDb.collection("leaderboard").get());
+  // Bob cannot overwrite Alice's leaderboard entry or inflate stars > 15
+  await assertFails(bobDb.collection("leaderboard").doc(ALICE_UID).set({ ...lbEntry, userId: BOB_UID }));
+  await assertFails(bobDb.collection("leaderboard").doc(BOB_UID).set({ ...lbEntry, userId: BOB_UID, totalStars: 99 }));
+
+  // 4. Global Clans (/clans/{clanId} + /members/{uid})
+  await assertSucceeds(
+    aliceDb.collection("clans").doc("clan_numidia01").set({
+      name: "Numidian Lions",
+      tag: "DZFR",
+      motto: "Heritage & Honor",
+      countryCode: "DZ",
+      leaderUid: ALICE_UID,
+      leaderName: "Amira Paris",
+      memberCount: 1,
+      totalStars: 12,
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("clans").doc("clan_numidia01").collection("members").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      playerTag: "DZ-A7K9M2",
+      displayName: "Amira Paris",
+      countryCode: "FR",
+      avatarKey: "commander",
+      role: "leader",
+      totalStars: 12,
+      bestEndlessWave: 7,
+      joinedAt: now,
+    })
+  );
+  // Bob joins Alice's clan and increments memberCount by 1
+  await assertSucceeds(
+    bobDb.collection("clans").doc("clan_numidia01").collection("members").doc(BOB_UID).set({
+      userId: BOB_UID,
+      playerTag: "DZ-B8M3Q4",
+      displayName: "Bob UK",
+      countryCode: "GB",
+      avatarKey: "knight",
+      role: "member",
+      totalStars: 6,
+      bestEndlessWave: 4,
+      joinedAt: now,
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("clans").doc("clan_numidia01").update({
+      memberCount: 2,
+      totalStars: 18,
+      updatedAt: now,
+    })
+  );
+  // Bob CANNOT hijack clan leaderUid or delete Alice's clan!
+  await assertFails(
+    bobDb.collection("clans").doc("clan_numidia01").update({
+      leaderUid: BOB_UID,
+      updatedAt: now,
+    })
+  );
+  await assertFails(bobDb.collection("clans").doc("clan_numidia01").delete());
+  // Bob leaves cleanly, then Alice (leader) deletes her clan
+  await assertSucceeds(bobDb.collection("clans").doc("clan_numidia01").collection("members").doc(BOB_UID).delete());
+  await assertSucceeds(aliceDb.collection("clans").doc("clan_numidia01").delete());
+});
+
+

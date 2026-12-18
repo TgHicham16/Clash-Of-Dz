@@ -25,6 +25,8 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.AVATAR_PRESET_KEYS
 import com.example.data.PlayerProfile
+import com.example.data.WorldCountries
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.ui.theme.AtlasEmerald
@@ -65,7 +68,8 @@ fun ProfileCustomizationDialog(
         gender: String,
         bio: String,
         avatarKey: String,
-        customAvatarBase64: String
+        customAvatarBase64: String,
+        countryCode: String
     ) -> Unit
 ) {
     val strings = LocalAppStrings.current
@@ -80,6 +84,8 @@ fun ProfileCustomizationDialog(
     var bio by remember(profile.bio) { mutableStateOf(profile.bio) }
     var avatarKey by remember(profile.avatarKey) { mutableStateOf(profile.avatarKey.ifBlank { "commander" }) }
     var customPhoto by remember(profile.customAvatarBase64) { mutableStateOf(profile.customAvatarBase64) }
+    var countryCode by remember(profile.countryCode) { mutableStateOf(WorldCountries.byCode(profile.countryCode).code) }
+    var countryMenuExpanded by remember { mutableStateOf(false) }
 
     // Zero-permission Android Photo Picker (100% Google Play Policy compliant)
     val photoPickerLauncher = rememberLauncherForActivityResult(
@@ -342,6 +348,40 @@ fun ProfileCustomizationDialog(
                     }
                 }
 
+                // Country & Flag selector for Global Leaderboard & Clans
+                val chosenCountry = WorldCountries.byCode(countryCode)
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(
+                        onClick = { countryMenuExpanded = true },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("profile_country_picker_button")
+                    ) {
+                        val countryPrefix = when (lang) {
+                            AppLanguage.AR -> "الدولة:"
+                            AppLanguage.FR -> "Pays :"
+                            AppLanguage.ES -> "País:"
+                            AppLanguage.EN -> "Country:"
+                        }
+                        Text("$countryPrefix ${chosenCountry.flag} ${chosenCountry.localizedName(lang)}")
+                    }
+                    DropdownMenu(
+                        expanded = countryMenuExpanded,
+                        onDismissRequest = { countryMenuExpanded = false }
+                    ) {
+                        WorldCountries.all.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text("${option.flag}  ${option.localizedName(lang)}") },
+                                onClick = {
+                                    countryCode = option.code
+                                    countryMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
                 OutlinedTextField(
                     value = bio,
                     onValueChange = { if (it.length <= 80) bio = it },
@@ -367,7 +407,8 @@ fun ProfileCustomizationDialog(
                             gender,
                             bio.trim(),
                             avatarKey,
-                            customPhoto
+                            customPhoto,
+                            countryCode
                         )
                     }
                 },

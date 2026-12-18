@@ -144,7 +144,8 @@ enum class EnemyType(
 
 enum class UltimateSkillType(val nameAr: String, val descAr: String) {
     METEOR_SHOWER("مطر النيازك", "قصف ناري شامل يدمّر الأعداء في الساحة"),
-    FREEZE_SCREEN("عاصفة التجميد", "تجميد جميع الأعداء لمدة 5 ثوانٍ لحماية القلعة")
+    FREEZE_SCREEN("عاصفة التجميد", "تجميد جميع الأعداء لمدة 5 ثوانٍ لحماية القلعة"),
+    NUMIDIAN_CHARGE("غارة الفرسان النوميديين", "هجوم البطل يوغرطة يدمّر الأعداء ويرمم القلعة")
 }
 
 enum class AirdropKind(val labelAr: String) {
@@ -265,7 +266,8 @@ data class MapConfig(
     val landmarks: List<MapLandmark>,
     val unlockStarsRequired: Int,
     val baseRewardGold: Int,
-    val baseRewardGems: Int
+    val baseRewardGems: Int,
+    val isEndless: Boolean = false
 )
 
 /**
@@ -292,6 +294,7 @@ enum class BannerEvent {
     BOMB_EXPLODED,
     METEOR_SHOWER,
     ARENA_FROZEN,
+    NUMIDIAN_CHARGE,
     CASTLE_RESCUED
 }
 

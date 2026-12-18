@@ -66,9 +66,11 @@ import com.example.data.BattleRecord
 import com.example.data.FriendEntry
 import com.example.data.PlayerProfile
 import com.example.data.PublicPlayerCard
+import com.example.data.WorldCountries
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.security.SecureVault
+import com.example.ui.common.LanguageIconPicker
 import com.example.ui.legal.LegalTermsReviewDialog
 import com.example.ui.theme.AtlasEmerald
 import com.example.ui.theme.CasbahCobalt
@@ -101,7 +103,8 @@ fun ProfileTabScreen(
         gender: String,
         bio: String,
         avatarKey: String,
-        customAvatarBase64: String
+        customAvatarBase64: String,
+        countryCode: String
     ) -> Unit,
     onTogglePinAchievement: (String) -> Unit,
     onAddFriendByTag: (String) -> Unit,
@@ -195,7 +198,7 @@ fun ProfileTabScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        text = profile.displayName,
+                                        text = "${WorldCountries.flagFor(profile.countryCode)} ${profile.displayName}",
                                         style = MaterialTheme.typography.headlineSmall,
                                         fontWeight = FontWeight.ExtraBold,
                                         maxLines = 1,
@@ -223,10 +226,17 @@ fun ProfileTabScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                val clanAndEndless = buildString {
+                                    append("${strings.levelPrefix(profile.level.toInt())} • ${profile.xp} XP")
+                                    if (profile.bestEndlessWave > 0) append(" • ∞ W${profile.bestEndlessWave}")
+                                    if (profile.clanName.isNotBlank()) append(" • 🛡️ ${profile.clanName}")
+                                }
                                 Text(
-                                    text = "${strings.levelPrefix(profile.level.toInt())} • ${profile.xp} XP",
+                                    text = clanAndEndless,
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 val xpInLevel = (profile.xp % 200L).toFloat() / 200f
@@ -389,13 +399,19 @@ fun ProfileTabScreen(
                 )
             }
 
-            // 5. 4-Language Switcher Card (EN / FR / AR / ES)
+            // 5. Compact Single-Icon Language Switcher Card
             item {
                 Card(
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -411,38 +427,12 @@ fun ProfileTabScreen(
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            AppLanguage.entries.forEach { langOption ->
-                                val active = langOption == selectedLanguage
-                                Surface(
-                                    onClick = { onSelectLanguage(langOption) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = if (active) CasbahCobalt else MaterialTheme.colorScheme.surfaceVariant,
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (active) CasbahCobalt else MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 48.dp)
-                                        .testTag("profile_lang_${langOption.code}")
-                                ) {
-                                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
-                                        Text(
-                                            text = langOption.nativeLabel,
-                                            style = MaterialTheme.typography.labelMedium,
-                                            fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (active) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                        LanguageIconPicker(
+                            selectedLanguage = selectedLanguage,
+                            onSelectLanguage = onSelectLanguage,
+                            darkSurface = false,
+                            testTagPrefix = "profile_language_icon_picker"
+                        )
                     }
                 }
             }
@@ -656,8 +646,8 @@ fun ProfileTabScreen(
         ProfileCustomizationDialog(
             profile = profile,
             onDismiss = { showEditProfileDialog = false },
-            onSave = { displayName, firstName, lastName, age, gender, bio, avatarKey, customPhoto ->
-                onUpdateFullProfile(displayName, firstName, lastName, age, gender, bio, avatarKey, customPhoto)
+            onSave = { displayName, firstName, lastName, age, gender, bio, avatarKey, customPhoto, countryCode ->
+                onUpdateFullProfile(displayName, firstName, lastName, age, gender, bio, avatarKey, customPhoto, countryCode)
                 showEditProfileDialog = false
             }
         )
