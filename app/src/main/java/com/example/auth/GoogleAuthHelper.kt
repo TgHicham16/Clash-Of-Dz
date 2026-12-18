@@ -17,6 +17,8 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -75,7 +77,7 @@ fun attemptAutoSignIn(
             val cred = credentialManager.getCredential(activity, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                signInOrLinkCredential(GoogleAuthProvider.getCredential(token, null))
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
@@ -94,11 +96,22 @@ private fun parseAuthErrorMessage(e: Exception, clientId: String?): String {
         msg.contains("restricted to administrators", ignoreCase = true) ->
             "إنشاء الحسابات مقيّد في Firebase Console. يرجى الذهاب إلى Firebase Console -> Authentication -> Settings وإلغاء تحديد 'Block creation of new accounts'."
         msg.contains("CONFIGURATION_NOT_FOUND", ignoreCase = true) ->
-            "طريقة تسجيل الدخول غير مفعلة في Firebase Console. يرجى تفعيل Google Sign-In أو Anonymous Sign-In."
-        clientId.isNullOrBlank() ->
-            "يرجى إضافة Web Client ID من Firebase Console لتشغيل تسجيل الدخول عبر Google."
+            "طريقة المصادقة غير مهيأة في Firebase. تحقق من تفعيل Phone وGoogle في Authentication."
         else -> e.localizedMessage ?: "فشل تسجيل الدخول."
     }
+}
+
+private suspend fun signInOrLinkCredential(credential: AuthCredential) {
+    val currentUser = Firebase.auth.currentUser
+    if (currentUser?.isAnonymous == true) {
+        try {
+            currentUser.linkWithCredential(credential).await()
+            return
+        } catch (e: FirebaseAuthUserCollisionException) {
+            Log.w("Auth", "Credential already belongs to another account; signing in to it")
+        }
+    }
+    signInOrLinkCredential(credential)
 }
 
 fun onGoogleSignInClicked(
