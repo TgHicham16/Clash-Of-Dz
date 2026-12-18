@@ -79,6 +79,8 @@ import androidx.credentials.CredentialManager
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.TextButton
@@ -86,7 +88,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
-import com.example.auth.onPhoneSignInClicked
+import com.example.auth.startPhoneVerification
+import com.example.auth.verifyPhoneSmsCode
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.ui.common.LanguageIconPicker
@@ -95,6 +98,8 @@ import com.example.ui.theme.EnemyCoralRed
 import com.example.ui.theme.HeritageGold
 import kotlin.math.PI
 import kotlin.math.sin
+import com.google.i18n.phonenumbers.PhoneNumberUtil
+import java.util.Locale
 
 private data class EmberSpec(
     val xFraction: Float,
@@ -121,6 +126,19 @@ fun AuthScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var showPhoneDialog by remember { mutableStateOf(false) }
     var phoneNumberInput by remember { mutableStateOf("") }
+    var selectedPhoneRegion by remember { mutableStateOf("DZ") }
+    var countryMenuExpanded by remember { mutableStateOf(false) }
+    var showOtpDialog by remember { mutableStateOf(false) }
+    var smsCodeInput by remember { mutableStateOf("") }
+    var phoneVerificationId by remember { mutableStateOf<String?>(null) }
+    val phoneNumberUtil = remember { PhoneNumberUtil.getInstance() }
+    val phoneCountries = remember {
+        phoneNumberUtil.supportedRegions
+            .filter { it.length == 2 }
+            .map { region -> region to phoneNumberUtil.getCountryCodeForRegion(region) }
+            .distinctBy { it.first }
+            .sortedBy { Locale("", it.first).displayCountry.lowercase(Locale.getDefault()) }
+    }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -655,9 +673,37 @@ fun AuthScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Box {
+                        TextButton(
+                            onClick = { countryMenuExpanded = true },
+                            enabled = !isLoading
+                        ) {
+                            val dialCode = phoneNumberUtil.getCountryCodeForRegion(selectedPhoneRegion)
+                            Text(
+                                text = "${Locale("", selectedPhoneRegion).displayCountry} (+${dialCode})",
+                                color = Color.White
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = countryMenuExpanded,
+                            onDismissRequest = { countryMenuExpanded = false }
+                        ) {
+                            phoneCountries.forEach { (region, dialCode) ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text("${Locale("", region).displayCountry} (+${dialCode})")
+                                    },
+                                    onClick = {
+                                        selectedPhoneRegion = region
+                                        countryMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = phoneNumberInput,
-                        onValueChange = { phoneNumberInput = it },
+                        onValueChange = { phoneNumberInput = it.filter { ch -> ch.isDigit() || ch == '+' || ch == ' ' || ch == '-' || ch == '(' || ch == ')' } },
                         placeholder = { Text(strings.phoneNumberHint, color = Color.Gray) },
                         leadingIcon = {
                             Icon(
@@ -676,35 +722,57 @@ fun AuthScreen(
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Text(
+                        text = "اختر الدولة أولاً، ثم أدخل رقمك المحلي. سنرسل رمز تحقق عبر SMS.",
+                        color = Color(0xFFB5CCE0),
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        if (phoneNumberInput.trim().length >= 6) {
-                            showPhoneDialog = false
-                            isLoading = true
-                            errorMessage = null
-                            onPhoneSignInClicked(
-                                context = context,
-                                rawPhoneNumber = phoneNumberInput,
-                                onAuthSuccess = {
-                                    isLoading = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                },
-                                scope = scope
-                            )
-                        } else {
-                            errorMessage = "يرجى إدخال رقم هاتف صحيح."
+                        try {
+                            val parsed = phoneNumberUtil.parse(phoneNumberInput, selectedPhoneRegion)
+                            if (!phoneNumberUtil.isValidNumberForRegion(parsed, selectedPhoneRegion)) {
+                                errorMessage = "رقم الهاتف غير صالح لهذه الدولة. تحقق من الرقم ورمز الدولة."
+                            } else {
+                                val e164 = phoneNumberUtil.format(
+                                    parsed,
+                                    PhoneNumberUtil.PhoneNumberFormat.E164
+                                )
+                                isLoading = true
+                                errorMessage = null
+                                startPhoneVerification(
+                                    context = context,
+                                    e164PhoneNumber = e164,
+                                    scope = scope,
+                                    onCodeSent = { verificationId ->
+                                        phoneVerificationId = verificationId
+                                        smsCodeInput = ""
+                                        isLoading = false
+                                        showPhoneDialog = false
+                                        showOtpDialog = true
+                                    },
+                                    onVerified = {
+                                        isLoading = false
+                                        showPhoneDialog = false
+                                        showOtpDialog = false
+                                        onAuthSuccess()
+                                    },
+                                    onError = { msg ->
+                                        isLoading = false
+                                        errorMessage = msg
+                                    }
+                                )
+                            }
+                        } catch (_: Exception) {
+                            errorMessage = "أدخل رقم هاتف صحيحاً مع اختيار الدولة."
                         }
                     },
                     enabled = !isLoading
                 ) {
-                    Text(strings.submitPhoneAuth, color = HeritageGold, fontWeight = FontWeight.Bold)
+                    Text("إرسال رمز SMS", color = HeritageGold, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -713,6 +781,78 @@ fun AuthScreen(
                     enabled = !isLoading
                 ) {
                     Text(strings.cancel, color = Color.LightGray)
+                }
+            }
+        )
+    }
+
+    if (showOtpDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isLoading) showOtpDialog = false },
+            containerColor = Color(0xFF102030),
+            titleContentColor = HeritageGold,
+            textContentColor = Color.White,
+            shape = RoundedCornerShape(22.dp),
+            title = { Text("تأكيد رقم الهاتف", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("أدخل رمز التحقق المكوّن من 6 أرقام الذي أرسلناه إليك عبر SMS.")
+                    OutlinedTextField(
+                        value = smsCodeInput,
+                        onValueChange = { smsCodeInput = it.filter(Char::isDigit).take(6) },
+                        placeholder = { Text("000000", color = Color.Gray) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = HeritageGold,
+                            unfocusedBorderColor = Color(0xFF304558),
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val verificationId = phoneVerificationId
+                        if (verificationId == null) {
+                            errorMessage = "انتهت جلسة التحقق. أعد طلب رمز SMS."
+                            showOtpDialog = false
+                        } else {
+                            isLoading = true
+                            verifyPhoneSmsCode(
+                                verificationId = verificationId,
+                                smsCode = smsCodeInput,
+                                scope = scope,
+                                onVerified = {
+                                    isLoading = false
+                                    showOtpDialog = false
+                                    phoneVerificationId = null
+                                    onAuthSuccess()
+                                },
+                                onError = { msg ->
+                                    isLoading = false
+                                    errorMessage = msg
+                                }
+                            )
+                        }
+                    },
+                    enabled = !isLoading
+                ) {
+                    Text("تحقق ودخول", color = HeritageGold, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showOtpDialog = false
+                        showPhoneDialog = true
+                    },
+                    enabled = !isLoading
+                ) {
+                    Text("رجوع", color = Color.LightGray)
                 }
             }
         )
