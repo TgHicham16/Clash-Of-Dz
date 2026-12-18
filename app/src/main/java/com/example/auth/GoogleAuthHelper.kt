@@ -111,7 +111,7 @@ private suspend fun signInOrLinkCredential(credential: AuthCredential) {
             Log.w("Auth", "Credential already belongs to another account; signing in to it")
         }
     }
-    signInOrLinkCredential(credential)
+    Firebase.auth.signInWithCredential(credential).await()
 }
 
 fun onGoogleSignInClicked(
