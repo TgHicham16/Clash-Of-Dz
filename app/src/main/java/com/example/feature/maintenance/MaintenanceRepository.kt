@@ -2,7 +2,7 @@ package com.example.feature.maintenance
 
 import android.content.Context
 import android.util.Log
-import com.example.R
+import com.example.data.getFirestoreInstance
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FieldValue
@@ -84,8 +84,7 @@ class MaintenanceRepository(
         private const val RETRY_DELAY_MS = 30_000L
 
         fun fromContext(context: Context): MaintenanceRepository {
-            val databaseId = context.getString(R.string.firestore_database_id)
-            return MaintenanceRepository(FirebaseFirestore.getInstance(databaseId))
+            return MaintenanceRepository(getFirestoreInstance(context))
         }
     }
 }

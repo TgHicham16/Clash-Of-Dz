@@ -33,6 +33,7 @@
       ],
       "services": {
         "appinvite_service": {
+          "status": 2,
           "other_platform_oauth_client": [
             {
               "client_id": "231033800630-0vgf76b0dk8sat7c969sluhp6bjv8e5g.apps.googleusercontent.com",

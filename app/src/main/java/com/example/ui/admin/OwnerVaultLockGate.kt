@@ -1,5 +1,7 @@
 package com.example.ui.admin
 
+import com.example.data.getFirestoreInstance
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -91,7 +93,7 @@ fun OwnerVaultLockGate(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val db = remember(context) {
-        FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id))
+        getFirestoreInstance(context)
     }
 
     var loadingStatus by remember { mutableStateOf(true) }

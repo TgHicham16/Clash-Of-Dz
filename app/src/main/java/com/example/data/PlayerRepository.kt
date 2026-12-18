@@ -13,6 +13,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +27,19 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
+fun getFirestoreInstance(context: Context): FirebaseFirestore {
+    val databaseId = context.applicationContext.getString(R.string.firestore_database_id).trim()
+    return if (databaseId.isEmpty() || databaseId == "(default)") {
+        FirebaseFirestore.getInstance()
+    } else {
+        try {
+            FirebaseFirestore.getInstance(databaseId)
+        } catch (_: Exception) {
+            FirebaseFirestore.getInstance()
+        }
+    }
+}
+
 class PlayerRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
@@ -33,9 +47,7 @@ class PlayerRepository(
     val globalCommunity: GlobalCommunityRepository = GlobalCommunityRepository(db, auth)
 
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        getFirestoreInstance(context)
     )
 
     private fun requireUserId(): String {
@@ -148,8 +160,59 @@ class PlayerRepository(
             val playerTag = generateDeterministicPlayerTag(uid)
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
-            val existing = docRef.get().await()
-            if (!existing.exists()) {
+
+            val existing: DocumentSnapshot? = try {
+                docRef.get().await()
+            } catch (e: Exception) {
+                val isOffline = e.message?.contains("offline", ignoreCase = true) == true ||
+                    (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.UNAVAILABLE)
+                if (isOffline) {
+                    runCatching { docRef.get(Source.CACHE).await() }.getOrNull()
+                } else {
+                    throw e
+                }
+            }
+
+            if (existing != null && existing.exists()) {
+                val existingStatus = existing.getString("accountStatus").orEmpty()
+                if (existingStatus != "banned") {
+                    val patch = mutableMapOf<String, Any>()
+                    if (existing.getString("email").orEmpty().isBlank() && userEmail.isNotBlank()) {
+                        patch["email"] = userEmail
+                    }
+                    if (existing.getString("playerTag").orEmpty().isBlank()) {
+                        patch["playerTag"] = playerTag
+                    }
+                    if (legalConsentVersion.isNotBlank() && existing.getString("legalConsentVersion").orEmpty() != legalConsentVersion) {
+                        patch["legalConsentVersion"] = legalConsentVersion.take(20)
+                        patch["legalAcceptedAtMs"] = legalAcceptedAtMs.coerceAtLeast(1L)
+                    }
+                    if (patch.isNotEmpty()) {
+                        patch["updatedAt"] = FieldValue.serverTimestamp()
+                        try {
+                            docRef.update(patch).await()
+                        } catch (e: Exception) {
+                            val isOffline = e.message?.contains("offline", ignoreCase = true) == true ||
+                                (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.UNAVAILABLE)
+                            if (isOffline) {
+                                docRef.update(patch)
+                            } else {
+                                throw e
+                            }
+                        }
+                    }
+                    val currentObj = existing.toObject(PlayerProfile::class.java)
+                    if (currentObj != null) {
+                        syncPublicProfileBestEffort(
+                            currentObj.copy(
+                                userId = uid,
+                                playerTag = currentObj.playerTag.ifBlank { playerTag }
+                            ),
+                            0
+                        )
+                    }
+                }
+            } else {
                 val safeName = (defaultName?.trim()?.takeIf { it.isNotEmpty() } ?: "Commander DZ")
                     .take(30)
                 val detectedCountry = WorldCountries.detectFromDeviceLocale()
@@ -229,7 +292,17 @@ class PlayerRepository(
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                docRef.set(payload).await()
+                try {
+                    docRef.set(payload).await()
+                } catch (e: Exception) {
+                    val isOffline = e.message?.contains("offline", ignoreCase = true) == true ||
+                        (e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.UNAVAILABLE)
+                    if (isOffline) {
+                        docRef.set(payload)
+                    } else {
+                        throw e
+                    }
+                }
                 val createdProfile = PlayerProfile(
                     id = uid,
                     userId = uid,
@@ -239,35 +312,6 @@ class PlayerRepository(
                     countryCode = detectedCountry
                 )
                 syncPublicProfileBestEffort(createdProfile, 0)
-            } else {
-                val existingStatus = existing.getString("accountStatus").orEmpty()
-                if (existingStatus != "banned") {
-                    val patch = mutableMapOf<String, Any>()
-                    if (existing.getString("email").orEmpty().isBlank() && userEmail.isNotBlank()) {
-                        patch["email"] = userEmail
-                    }
-                    if (existing.getString("playerTag").orEmpty().isBlank()) {
-                        patch["playerTag"] = playerTag
-                    }
-                    if (legalConsentVersion.isNotBlank() && existing.getString("legalConsentVersion").orEmpty() != legalConsentVersion) {
-                        patch["legalConsentVersion"] = legalConsentVersion.take(20)
-                        patch["legalAcceptedAtMs"] = legalAcceptedAtMs.coerceAtLeast(1L)
-                    }
-                    if (patch.isNotEmpty()) {
-                        patch["updatedAt"] = FieldValue.serverTimestamp()
-                        docRef.update(patch).await()
-                    }
-                    val currentObj = existing.toObject(PlayerProfile::class.java)
-                    if (currentObj != null) {
-                        syncPublicProfileBestEffort(
-                            currentObj.copy(
-                                userId = uid,
-                                playerTag = currentObj.playerTag.ifBlank { playerTag }
-                            ),
-                            0
-                        )
-                    }
-                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

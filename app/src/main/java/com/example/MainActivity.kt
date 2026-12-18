@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.data.getFirestoreInstance
+
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -394,8 +396,7 @@ private fun AuthenticatedClashOfDzApp(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val db = remember(context) {
-        val databaseId = context.getString(R.string.firestore_database_id)
-        FirebaseFirestore.getInstance(databaseId)
+        getFirestoreInstance(context)
     }
 
     val adminRole by remember(currentUserId, userEmail) {
@@ -409,8 +410,7 @@ private fun AuthenticatedClashOfDzApp(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val firestore = FirebaseFirestore.getInstance(databaseId)
+                val firestore = getFirestoreInstance(app)
                 PlayerViewModel(
                     repository = PlayerRepository(firestore),
                     currentUserId = currentUserId,
@@ -430,8 +430,7 @@ private fun AuthenticatedClashOfDzApp(
                     val app = checkNotNull(this[APPLICATION_KEY]) {
                         "APPLICATION_KEY missing from CreationExtras"
                     }
-                    val databaseId = app.getString(R.string.firestore_database_id)
-                    val firestore = FirebaseFirestore.getInstance(databaseId)
+                    val firestore = getFirestoreInstance(app)
                     AdminViewModel(
                         appContext = app.applicationContext,
                         repository = AdminRepository(firestore),
