@@ -797,6 +797,13 @@ fun AuthScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("أدخل رمز التحقق المكوّن من 6 أرقام الذي أرسلناه إليك عبر SMS.")
+                    if (errorMessage != null) {
+                        Text(
+                            text = errorMessage.orEmpty(),
+                            color = EnemyCoralRed,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                     OutlinedTextField(
                         value = smsCodeInput,
                         onValueChange = { smsCodeInput = it.filter(Char::isDigit).take(6) },
