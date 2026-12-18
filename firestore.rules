@@ -6,8 +6,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
     function isOwner(userId) {
-      return request.auth != null &&
+      return isSignedIn() &&
         userId is string &&
         userId.size() >= 1 &&
         userId.size() <= 128 &&
@@ -15,48 +19,35 @@ service cloud.firestore {
         request.auth.uid == userId;
     }
 
-    function isValidPlayerCore(d) {
+    // Primary game owner account (server-enforced via verified Firebase Auth email token)
+    function isOwnerAccount() {
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'hichambarkat04@gmail.com';
+    }
+
+    // Delegated admin account assigned by the game owner in /admins/{email}
+    function isAdminAccount() {
+      return isOwnerAccount() || (
+        isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower()))
+      );
+    }
+
+    function isValidEmailKey(email) {
+      return email is string &&
+        email.size() >= 5 &&
+        email.size() <= 120 &&
+        email.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$');
+    }
+
+    function isValidCreateProfile() {
+      let d = request.resource.data;
       return d.userId == request.auth.uid &&
-        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 30 &&
-        d.avatarKey is string && d.avatarKey.size() >= 1 && d.avatarKey.size() <= 32 &&
-        d.gems is int && d.gems >= 0 && d.gems <= 1000000 &&
-        d.gold is int && d.gold >= 0 && d.gold <= 10000000 &&
-        d.xp is int && d.xp >= 0 && d.xp <= 10000000 &&
-        d.level is int && d.level >= 1 && d.level <= 100 &&
-        d.totalWins is int && d.totalWins >= 0 && d.totalWins <= 1000000 &&
-        d.totalKills is int && d.totalKills >= 0 && d.totalKills <= 10000000 &&
-        d.totalStars is int && d.totalStars >= 0 && d.totalStars <= 15 &&
-        d.equippedSkin in ['classic', 'royal_gold', 'emerald_crescent', 'sahara_sunset'] &&
-        d.ownedSkins is list && d.ownedSkins.size() <= 10 &&
-        d.tutorialCompleted is bool &&
-        d.createdAt is timestamp && d.createdAt <= request.time &&
-        d.updatedAt is timestamp && d.updatedAt <= request.time;
-    }
-
-    function isValidPlayerProgress(d) {
-      return d.casbahStars is int && d.casbahStars >= 0 && d.casbahStars <= 3 &&
-        d.constantineStars is int && d.constantineStars >= 0 && d.constantineStars <= 3 &&
-        d.timgadStars is int && d.timgadStars >= 0 && d.timgadStars <= 3 &&
-        d.tassiliStars is int && d.tassiliStars >= 0 && d.tassiliStars <= 3 &&
-        d.djurdjuraStars is int && d.djurdjuraStars >= 0 && d.djurdjuraStars <= 3 &&
-        d.archerCardLevel is int && d.archerCardLevel >= 1 && d.archerCardLevel <= 5 &&
-        d.cannonCardLevel is int && d.cannonCardLevel >= 1 && d.cannonCardLevel <= 5 &&
-        d.frostCardLevel is int && d.frostCardLevel >= 1 && d.frostCardLevel <= 5 &&
-        d.lightningCardLevel is int && d.lightningCardLevel >= 1 && d.lightningCardLevel <= 5 &&
-        d.dailyStreakDay is int && d.dailyStreakDay >= 0 && d.dailyStreakDay <= 7 &&
-        d.lastDailyClaimDayKey is string && d.lastDailyClaimDayKey.size() <= 16 &&
-        d.freeChestLastClaimMs is int && d.freeChestLastClaimMs >= 0 && d.freeChestLastClaimMs <= 9999999999999 &&
-        d.dailyKills is int && d.dailyKills >= 0 && d.dailyKills <= 100000 &&
-        d.dailyWins is int && d.dailyWins >= 0 && d.dailyWins <= 1000 &&
-        d.dailyUpgrades is int && d.dailyUpgrades >= 0 && d.dailyUpgrades <= 1000 &&
-        d.dailyResetDayKey is string && d.dailyResetDayKey.size() <= 16 &&
-        d.claimedMissionIds is list && d.claimedMissionIds.size() <= 10 &&
-        (!('encryptedVault' in d) || (d.encryptedVault is string && d.encryptedVault.size() <= 2048)) &&
-        (!('vaultSeal' in d) || (d.vaultSeal is string && d.vaultSeal.size() <= 128));
-    }
-
-    function isValidCreateProfile(d) {
-      return d.keys().hasAll([
+        d.keys().hasAll([
           'userId', 'displayName', 'avatarKey', 'gems', 'gold', 'xp', 'level',
           'totalWins', 'totalKills', 'totalStars',
           'casbahStars', 'constantineStars', 'timgadStars', 'tassiliStars', 'djurdjuraStars',
@@ -66,77 +57,102 @@ service cloud.firestore {
           'dailyKills', 'dailyWins', 'dailyUpgrades', 'dailyResetDayKey', 'claimedMissionIds',
           'encryptedVault', 'vaultSeal', 'createdAt', 'updatedAt'
         ]) &&
-        d.keys().size() == 34 &&
-        d.gems == 120 &&
-        d.gold == 250 &&
-        d.xp == 0 &&
-        d.level == 1 &&
-        d.totalWins == 0 &&
-        d.totalKills == 0 &&
-        d.totalStars == 0 &&
-        d.archerCardLevel == 1 &&
-        d.cannonCardLevel == 1 &&
-        d.frostCardLevel == 1 &&
-        d.lightningCardLevel == 1 &&
-        d.equippedSkin == 'classic' &&
-        d.ownedSkins == ['classic'] &&
-        isValidPlayerCore(d) &&
-        isValidPlayerProgress(d);
+        d.keys().hasOnly([
+          'userId', 'email', 'displayName', 'avatarKey', 'gems', 'gold', 'xp', 'level',
+          'totalWins', 'totalKills', 'totalStars',
+          'casbahStars', 'constantineStars', 'timgadStars', 'tassiliStars', 'djurdjuraStars',
+          'archerCardLevel', 'cannonCardLevel', 'frostCardLevel', 'lightningCardLevel',
+          'equippedSkin', 'ownedSkins', 'tutorialCompleted',
+          'dailyStreakDay', 'lastDailyClaimDayKey', 'freeChestLastClaimMs',
+          'dailyKills', 'dailyWins', 'dailyUpgrades', 'dailyResetDayKey', 'claimedMissionIds',
+          'encryptedVault', 'vaultSeal', 'accountStatus', 'banReason', 'riskScore',
+          'createdAt', 'updatedAt'
+        ]) &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 30 &&
+        d.avatarKey is string && d.avatarKey.size() >= 1 && d.avatarKey.size() <= 32 &&
+        d.gems == 120 && d.gold == 250 && d.xp == 0 && d.level == 1 &&
+        d.totalWins == 0 && d.totalKills == 0 && d.totalStars == 0 &&
+        d.casbahStars == 0 && d.constantineStars == 0 && d.timgadStars == 0 &&
+        d.tassiliStars == 0 && d.djurdjuraStars == 0 &&
+        d.archerCardLevel == 1 && d.cannonCardLevel == 1 &&
+        d.frostCardLevel == 1 && d.lightningCardLevel == 1 &&
+        d.equippedSkin == 'classic' && d.ownedSkins == ['classic'] &&
+        d.tutorialCompleted is bool &&
+        d.dailyStreakDay == 0 && d.lastDailyClaimDayKey == '' &&
+        d.freeChestLastClaimMs == 0 &&
+        d.dailyKills == 0 && d.dailyWins == 0 && d.dailyUpgrades == 0 &&
+        d.dailyResetDayKey is string && d.dailyResetDayKey.size() <= 16 &&
+        d.claimedMissionIds == [] &&
+        d.encryptedVault is string && d.encryptedVault.size() <= 2048 &&
+        d.vaultSeal is string && d.vaultSeal.size() <= 128 &&
+        (!('email' in d) || (d.email is string && d.email.size() <= 120)) &&
+        (!('accountStatus' in d) || d.accountStatus == 'active') &&
+        (!('banReason' in d) || d.banReason == '') &&
+        (!('riskScore' in d) || d.riskScore == 0) &&
+        d.createdAt is timestamp && d.createdAt <= request.time &&
+        d.updatedAt is timestamp && d.updatedAt <= request.time;
     }
 
-    function isAllowedProfileAction(d, e, k) {
-      return
-        // Action 1: Profile identity & encrypted vault seal
-        k.hasOnly(['displayName', 'avatarKey', 'encryptedVault', 'vaultSeal', 'updatedAt']) ||
-        // Action 2: Optional new-player guide flag
-        k.hasOnly(['tutorialCompleted', 'updatedAt']) ||
-        // Action 3: Battle reward save (strict per-battle caps)
+    function isValidPlayerSelfUpdate() {
+      let d = request.resource.data;
+      let e = resource.data;
+      return d.userId == e.userId &&
+        d.createdAt == e.createdAt &&
+        (!('accountStatus' in e) || e.accountStatus != 'banned') &&
+        ('accountStatus' in d) == ('accountStatus' in e) && (!('accountStatus' in d) || d.accountStatus == e.accountStatus) &&
+        ('banReason' in d) == ('banReason' in e) && (!('banReason' in d) || d.banReason == e.banReason) &&
+        ('riskScore' in d) == ('riskScore' in e) && (!('riskScore' in d) || d.riskScore == e.riskScore) &&
+        d.keys().size() <= 38 &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 30 &&
+        d.avatarKey is string && d.avatarKey.size() >= 1 && d.avatarKey.size() <= 32 &&
+        d.gems is int && d.gems >= 0 && d.gems <= 1000000 && d.gems <= e.gems + 60 &&
+        d.gold is int && d.gold >= 0 && d.gold <= 10000000 && d.gold <= e.gold + 650 &&
+        d.xp is int && d.xp >= e.xp && d.xp <= e.xp + 400 && d.xp <= 10000000 &&
+        d.level is int && d.level >= 1 && d.level <= 100 &&
+        d.totalWins is int && d.totalWins >= e.totalWins && d.totalWins <= e.totalWins + 1 &&
+        d.totalKills is int && d.totalKills >= e.totalKills && d.totalKills <= e.totalKills + 200 &&
+        d.totalStars is int && d.totalStars >= 0 && d.totalStars <= 15 &&
+        d.casbahStars in [0, 1, 2, 3] &&
+        d.constantineStars in [0, 1, 2, 3] &&
+        d.timgadStars in [0, 1, 2, 3] &&
+        d.tassiliStars in [0, 1, 2, 3] &&
+        d.djurdjuraStars in [0, 1, 2, 3] &&
+        d.archerCardLevel in [1, 2, 3, 4, 5] && d.archerCardLevel >= e.archerCardLevel && d.archerCardLevel <= e.archerCardLevel + 1 &&
+        d.cannonCardLevel in [1, 2, 3, 4, 5] && d.cannonCardLevel >= e.cannonCardLevel && d.cannonCardLevel <= e.cannonCardLevel + 1 &&
+        d.frostCardLevel in [1, 2, 3, 4, 5] && d.frostCardLevel >= e.frostCardLevel && d.frostCardLevel <= e.frostCardLevel + 1 &&
+        d.lightningCardLevel in [1, 2, 3, 4, 5] && d.lightningCardLevel >= e.lightningCardLevel && d.lightningCardLevel <= e.lightningCardLevel + 1 &&
+        d.equippedSkin in ['classic', 'royal_gold', 'emerald_crescent', 'sahara_sunset'] &&
+        d.ownedSkins is list && d.ownedSkins.size() <= 10 &&
+        d.tutorialCompleted is bool &&
+        d.dailyStreakDay in [0, 1, 2, 3, 4, 5, 6, 7] &&
+        d.freeChestLastClaimMs is int && d.freeChestLastClaimMs >= e.freeChestLastClaimMs &&
+        d.dailyKills is int && d.dailyKills >= 0 && d.dailyKills <= 100000 &&
+        d.dailyWins is int && d.dailyWins >= 0 && d.dailyWins <= 1000 &&
+        d.dailyUpgrades is int && d.dailyUpgrades >= 0 && d.dailyUpgrades <= 1000 &&
+        d.claimedMissionIds is list && d.claimedMissionIds.size() <= 10 &&
+        d.updatedAt is timestamp && d.updatedAt <= request.time &&
         (
-          k.hasOnly([
-            'gems', 'gold', 'xp', 'level', 'totalWins', 'totalKills', 'totalStars',
-            'casbahStars', 'constantineStars', 'timgadStars', 'tassiliStars', 'djurdjuraStars',
-            'dailyKills', 'dailyWins', 'dailyResetDayKey', 'claimedMissionIds',
-            'encryptedVault', 'vaultSeal', 'updatedAt'
-          ]) &&
-          d.gold >= e.gold && d.gold <= e.gold + 500 &&
-          d.gems >= e.gems && d.gems <= e.gems + 60 &&
-          d.xp >= e.xp && d.xp <= e.xp + 400 &&
-          d.totalWins >= e.totalWins && d.totalWins <= e.totalWins + 1 &&
-          d.totalKills >= e.totalKills && d.totalKills <= e.totalKills + 200
-        ) ||
-        // Action 4: Spend gold/gems for card upgrades (+1 max), skins, or castle rescue (no currency inflation)
-        (
-          k.hasOnly([
-            'gems', 'gold', 'archerCardLevel', 'cannonCardLevel', 'frostCardLevel', 'lightningCardLevel',
-            'equippedSkin', 'ownedSkins', 'dailyUpgrades', 'dailyResetDayKey', 'claimedMissionIds',
-            'encryptedVault', 'vaultSeal', 'updatedAt'
-          ]) &&
-          d.gold <= e.gold &&
-          d.gems <= e.gems &&
-          d.archerCardLevel >= e.archerCardLevel && d.archerCardLevel <= e.archerCardLevel + 1 &&
-          d.cannonCardLevel >= e.cannonCardLevel && d.cannonCardLevel <= e.cannonCardLevel + 1 &&
-          d.frostCardLevel >= e.frostCardLevel && d.frostCardLevel <= e.frostCardLevel + 1 &&
-          d.lightningCardLevel >= e.lightningCardLevel && d.lightningCardLevel <= e.lightningCardLevel + 1
-        ) ||
-        // Action 5: Daily streak, missions, or chests (strict reward caps)
-        (
-          k.hasOnly([
-            'gems', 'gold', 'xp', 'level', 'dailyStreakDay', 'lastDailyClaimDayKey',
-            'freeChestLastClaimMs', 'dailyKills', 'dailyWins', 'dailyUpgrades',
-            'dailyResetDayKey', 'claimedMissionIds', 'encryptedVault', 'vaultSeal', 'updatedAt'
-          ]) &&
-          d.gold <= e.gold + 650 &&
-          d.gems <= e.gems + 60 &&
-          d.freeChestLastClaimMs >= e.freeChestLastClaimMs
+          (
+            d.archerCardLevel == e.archerCardLevel &&
+            d.cannonCardLevel == e.cannonCardLevel &&
+            d.frostCardLevel == e.frostCardLevel &&
+            d.lightningCardLevel == e.lightningCardLevel &&
+            d.ownedSkins == e.ownedSkins
+          ) ||
+          (d.gold <= e.gold && d.gems <= e.gems)
         );
     }
 
-    function isValidUpdateProfile(d, e, k) {
+    function isAllowedAdminModeration() {
+      let d = request.resource.data;
+      let e = resource.data;
       return d.userId == e.userId &&
         d.createdAt == e.createdAt &&
-        isAllowedProfileAction(d, e, k) &&
-        isValidPlayerCore(d) &&
-        isValidPlayerProgress(d);
+        d.diff(e).affectedKeys().hasOnly(['accountStatus', 'banReason', 'riskScore', 'updatedAt']) &&
+        d.accountStatus in ['active', 'flagged', 'banned'] &&
+        d.banReason is string && d.banReason.size() <= 200 &&
+        d.riskScore is int && d.riskScore >= 0 && d.riskScore <= 100 &&
+        d.updatedAt is timestamp && d.updatedAt <= request.time;
     }
 
     function isValidBattleRecord(d) {
@@ -148,7 +164,7 @@ service cloud.firestore {
         d.userId == request.auth.uid &&
         d.mapId in ['casbah', 'constantine', 'timgad', 'tassili', 'djurdjura'] &&
         d.won is bool &&
-        d.stars is int && d.stars >= 0 && d.stars <= 3 &&
+        d.stars in [0, 1, 2, 3] &&
         d.kills is int && d.kills >= 0 && d.kills <= 10000 &&
         d.castleHpPercent is int && d.castleHpPercent >= 0 && d.castleHpPercent <= 100 &&
         d.rewardGold is int && d.rewardGold >= 0 && d.rewardGold <= 500 &&
@@ -156,27 +172,91 @@ service cloud.firestore {
         d.createdAt is timestamp && d.createdAt <= request.time;
     }
 
+    function isValidAdminEntry(adminEmail, d) {
+      return isValidEmailKey(adminEmail) &&
+        d.keys().hasAll(['email', 'displayName', 'role', 'addedByEmail', 'createdAt']) &&
+        d.keys().size() == 5 &&
+        d.email == adminEmail &&
+        d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 40 &&
+        d.role == 'admin' &&
+        d.addedByEmail == request.auth.token.email.lower() &&
+        d.createdAt is timestamp && d.createdAt <= request.time;
+    }
+
+    function isValidBotConfig(d) {
+      return d.keys().hasAll([
+          'enabled', 'intervalMinutes', 'autoFlagThreshold', 'autoBanThreshold',
+          'autoBanEnabled', 'lastScanAtMs', 'lastScanBy', 'totalScansRun', 'updatedAt'
+        ]) &&
+        d.keys().size() == 9 &&
+        d.enabled is bool &&
+        d.intervalMinutes is int && d.intervalMinutes >= 1 && d.intervalMinutes <= 1440 &&
+        d.autoFlagThreshold is int && d.autoFlagThreshold >= 20 && d.autoFlagThreshold <= 100 &&
+        d.autoBanThreshold is int && d.autoBanThreshold >= 50 && d.autoBanThreshold <= 100 &&
+        d.autoBanEnabled is bool &&
+        d.lastScanAtMs is int && d.lastScanAtMs >= 0 && d.lastScanAtMs <= 9999999999999 &&
+        d.lastScanBy is string && d.lastScanBy.size() <= 120 &&
+        d.totalScansRun is int && d.totalScansRun >= 0 && d.totalScansRun <= 10000000 &&
+        d.updatedAt is timestamp && d.updatedAt <= request.time;
+    }
+
+    function isValidScanReport(d) {
+      return d.keys().hasAll([
+          'triggeredByEmail', 'triggerType', 'accountsScanned', 'suspiciousFound',
+          'autoFlaggedCount', 'summary', 'flaggedUserIds', 'createdAt'
+        ]) &&
+        d.keys().size() == 8 &&
+        d.triggeredByEmail is string && d.triggeredByEmail == request.auth.token.email.lower() &&
+        d.triggerType in ['periodic_auto', 'manual_admin', 'background_job'] &&
+        d.accountsScanned is int && d.accountsScanned >= 0 && d.accountsScanned <= 100000 &&
+        d.suspiciousFound is int && d.suspiciousFound >= 0 && d.suspiciousFound <= 100000 &&
+        d.autoFlaggedCount is int && d.autoFlaggedCount >= 0 && d.autoFlaggedCount <= 100000 &&
+        d.summary is string && d.summary.size() >= 1 && d.summary.size() <= 500 &&
+        d.flaggedUserIds is list && d.flaggedUserIds.size() <= 50 &&
+        d.createdAt is timestamp && d.createdAt <= request.time;
+    }
+
     match /users/{userId} {
-      allow get: if isOwner(userId);
-      allow list: if false;
-      allow create: if isOwner(userId) && isValidCreateProfile(request.resource.data);
-      allow update: if isOwner(userId) &&
-        isValidUpdateProfile(
-          request.resource.data,
-          resource.data,
-          request.resource.data.diff(resource.data).affectedKeys()
-        );
+      allow get: if isOwner(userId) || isAdminAccount();
+      allow list: if isAdminAccount();
+      allow create: if isOwner(userId) && isValidCreateProfile();
+      allow update: if (isOwner(userId) && isValidPlayerSelfUpdate()) ||
+        (isAdminAccount() && isAllowedAdminModeration());
       allow delete: if isOwner(userId);
 
       match /battles/{battleId} {
-        allow get: if isOwner(userId) && battleId.matches('^[a-zA-Z0-9_\\-]{1,128}$');
-        allow list: if isOwner(userId);
+        allow get: if (isOwner(userId) || isAdminAccount()) && battleId.matches('^[a-zA-Z0-9_\\-]{1,128}$');
+        allow list: if isOwner(userId) || isAdminAccount();
         allow create: if isOwner(userId) &&
           battleId.matches('^[a-zA-Z0-9_\\-]{1,128}$') &&
           isValidBattleRecord(request.resource.data);
         allow update: if false;
         allow delete: if isOwner(userId) && battleId.matches('^[a-zA-Z0-9_\\-]{1,128}$');
       }
+    }
+
+    match /admins/{adminEmail} {
+      allow get: if isSignedIn() && (
+        isAdminAccount() ||
+        (request.auth.token.email_verified == true && request.auth.token.email is string && request.auth.token.email.lower() == adminEmail)
+      );
+      allow list: if isAdminAccount();
+      allow create: if isOwnerAccount() && isValidAdminEntry(adminEmail, request.resource.data);
+      allow update: if false;
+      allow delete: if isOwnerAccount();
+    }
+
+    match /bot_config/{configId} {
+      allow get: if isAdminAccount() && configId == 'sentinel';
+      allow list: if false;
+      allow create, update: if isAdminAccount() && configId == 'sentinel' && isValidBotConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /security_scans/{scanId} {
+      allow get, list: if isAdminAccount();
+      allow create: if isAdminAccount() && scanId.matches('^[a-zA-Z0-9_\\-]{1,128}$') && isValidScanReport(request.resource.data);
+      allow update, delete: if false;
     }
   }
 }

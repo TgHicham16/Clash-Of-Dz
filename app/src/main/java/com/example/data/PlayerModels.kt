@@ -11,6 +11,7 @@ import com.google.firebase.firestore.ServerTimestamp
 data class PlayerProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
+    val email: String = "",
     val displayName: String = "قائد القصبة",
     val avatarKey: String = "commander",
     val gems: Long = 120L,
@@ -42,6 +43,9 @@ data class PlayerProfile(
     val claimedMissionIds: List<String> = emptyList(),
     val encryptedVault: String = "",
     val vaultSeal: String = "",
+    val accountStatus: String = "active",
+    val banReason: String = "",
+    val riskScore: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
@@ -75,6 +79,52 @@ data class BattleRecord(
     val castleHpPercent: Long = 0L,
     val rewardGold: Long = 0L,
     val rewardGems: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+enum class AdminRole {
+    NONE,
+    ADMIN,
+    OWNER
+}
+
+@Keep
+@IgnoreExtraProperties
+data class AdminEntry(
+    @DocumentId val id: String = "",
+    val email: String = "",
+    val displayName: String = "",
+    val role: String = "admin",
+    val addedByEmail: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AntiCheatBotConfig(
+    @DocumentId val id: String = "sentinel",
+    val enabled: Boolean = true,
+    val intervalMinutes: Long = 15L,
+    val autoFlagThreshold: Long = 50L,
+    val autoBanThreshold: Long = 85L,
+    val autoBanEnabled: Boolean = false,
+    val lastScanAtMs: Long = 0L,
+    val lastScanBy: String = "",
+    val totalScansRun: Long = 0L,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class SecurityScanReport(
+    @DocumentId val id: String = "",
+    val triggeredByEmail: String = "",
+    val triggerType: String = "periodic_auto",
+    val accountsScanned: Long = 0L,
+    val suspiciousFound: Long = 0L,
+    val autoFlaggedCount: Long = 0L,
+    val summary: String = "",
+    val flaggedUserIds: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null
 )
 

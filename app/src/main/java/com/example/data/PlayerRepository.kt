@@ -109,6 +109,7 @@ class PlayerRepository(
         var docPath = "users/${auth.currentUser?.uid ?: "unauthenticated"}"
         return try {
             val uid = requireUserId()
+            val userEmail = (auth.currentUser?.email ?: "").trim().lowercase().take(120)
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
             val existing = docRef.get().await()
@@ -130,6 +131,7 @@ class PlayerRepository(
                 )
                 val payload = mapOf(
                     "userId" to uid,
+                    "email" to userEmail,
                     "displayName" to safeName,
                     "avatarKey" to "commander",
                     "gems" to 120L,
@@ -161,10 +163,24 @@ class PlayerRepository(
                     "claimedMissionIds" to emptyList<String>(),
                     "encryptedVault" to encryptedVault,
                     "vaultSeal" to vaultSeal,
+                    "accountStatus" to "active",
+                    "banReason" to "",
+                    "riskScore" to 0L,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 docRef.set(payload).await()
+            } else {
+                val existingEmail = existing.getString("email").orEmpty()
+                val existingStatus = existing.getString("accountStatus").orEmpty()
+                if (existingEmail.isBlank() && userEmail.isNotBlank() && existingStatus != "banned") {
+                    docRef.update(
+                        mapOf(
+                            "email" to userEmail,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                }
             }
             Result.success(Unit)
         } catch (e: CancellationException) {

@@ -2,182 +2,57 @@
   "entities": {
     "PlayerProfile": {
       "title": "PlayerProfile",
-      "description": "Cloud profile, Algerian map stars, currency balances, card levels, skins, daily missions, and optional tutorial state for a Clash of DZ player.",
+      "description": "Cloud profile, Algerian map stars, currency balances, card levels, skins, daily missions, encrypted vault, and anti-cheat moderation status for a Clash of DZ player.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Authenticated Firebase UID matching the document ID."
-        },
-        "displayName": {
-          "type": "string",
-          "description": "Player display name shown in profile and battles."
-        },
-        "avatarKey": {
-          "type": "string",
-          "description": "Selected avatar emblem key."
-        },
-        "gems": {
-          "type": "integer",
-          "description": "Permanent premium currency balance."
-        },
-        "gold": {
-          "type": "integer",
-          "description": "Persistent gold balance used for upgrading defense cards."
-        },
-        "xp": {
-          "type": "integer",
-          "description": "Total experience points earned."
-        },
-        "level": {
-          "type": "integer",
-          "description": "Player commander level."
-        },
-        "totalWins": {
-          "type": "integer",
-          "description": "Total battles won."
-        },
-        "totalKills": {
-          "type": "integer",
-          "description": "Total enemies defeated."
-        },
-        "totalStars": {
-          "type": "integer",
-          "description": "Sum of best stars earned across all 5 Algerian heritage maps."
-        },
-        "casbahStars": {
-          "type": "integer",
-          "description": "Best stars (0-3) on Casbah of Algiers map."
-        },
-        "constantineStars": {
-          "type": "integer",
-          "description": "Best stars (0-3) on Bridges of Constantine map."
-        },
-        "timgadStars": {
-          "type": "integer",
-          "description": "Best stars (0-3) on Timgad Ruins map."
-        },
-        "tassiliStars": {
-          "type": "integer",
-          "description": "Best stars (0-3) on Tassili / Taghit Oasis map."
-        },
-        "djurdjuraStars": {
-          "type": "integer",
-          "description": "Best stars (0-3) on Snowy Djurdjura Mountains map."
-        },
-        "archerCardLevel": {
-          "type": "integer",
-          "description": "Permanent card level (1-5) for Archer defense."
-        },
-        "cannonCardLevel": {
-          "type": "integer",
-          "description": "Permanent card level (1-5) for Heavy Cannon defense."
-        },
-        "frostCardLevel": {
-          "type": "integer",
-          "description": "Permanent card level (1-5) for Frost defense."
-        },
-        "lightningCardLevel": {
-          "type": "integer",
-          "description": "Permanent card level (1-5) for Lightning/Tesla defense."
-        },
-        "equippedSkin": {
-          "type": "string",
-          "enum": ["classic", "royal_gold", "emerald_crescent", "sahara_sunset"],
-          "description": "Active castle theme skin."
-        },
-        "ownedSkins": {
-          "type": "array",
-          "description": "List of unlocked castle skin identifiers (max 10)."
-        },
-        "tutorialCompleted": {
-          "type": "boolean",
-          "description": "Whether the player finished or skipped the optional new-player guide."
-        },
-        "dailyStreakDay": {
-          "type": "integer",
-          "description": "Current 7-day login streak progress (0-7)."
-        },
-        "lastDailyClaimDayKey": {
-          "type": "string",
-          "description": "YYYY-MM-DD key of last claimed daily login reward."
-        },
-        "freeChestLastClaimMs": {
-          "type": "integer",
-          "description": "Epoch milliseconds of last 6-hour free chest claim."
-        },
-        "dailyKills": {
-          "type": "integer",
-          "description": "Enemies defeated today for daily missions."
-        },
-        "dailyWins": {
-          "type": "integer",
-          "description": "Battles won today for daily missions."
-        },
-        "dailyUpgrades": {
-          "type": "integer",
-          "description": "Defense upgrades performed today for daily missions."
-        },
-        "dailyResetDayKey": {
-          "type": "string",
-          "description": "YYYY-MM-DD key for current daily missions cycle."
-        },
-        "claimedMissionIds": {
-          "type": "array",
-          "description": "Daily mission IDs claimed today (max 10)."
-        },
-        "encryptedVault": {
-          "type": "string",
-          "description": "AES-256-GCM encrypted snapshot of sensitive player currencies and progression."
-        },
-        "vaultSeal": {
-          "type": "string",
-          "description": "Keystore-backed HMAC-SHA256 integrity seal for Gold, Gems, and card levels."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp (FieldValue.serverTimestamp()) when profile was created."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp (FieldValue.serverTimestamp()) when profile was last updated."
-        }
+        "userId": { "type": "string", "description": "Authenticated Firebase UID matching the document ID." },
+        "email": { "type": "string", "description": "Verified player email address for admin moderation visibility." },
+        "displayName": { "type": "string", "description": "Player display name shown in profile and battles." },
+        "avatarKey": { "type": "string", "description": "Selected avatar emblem key." },
+        "gems": { "type": "integer", "description": "Permanent premium currency balance." },
+        "gold": { "type": "integer", "description": "Persistent gold balance used for upgrading defense cards." },
+        "xp": { "type": "integer", "description": "Total experience points earned." },
+        "level": { "type": "integer", "description": "Player commander level." },
+        "totalWins": { "type": "integer", "description": "Total battles won." },
+        "totalKills": { "type": "integer", "description": "Total enemies defeated." },
+        "totalStars": { "type": "integer", "description": "Sum of best stars earned across all 5 Algerian heritage maps." },
+        "casbahStars": { "type": "integer", "description": "Best stars (0-3) on Casbah of Algiers map." },
+        "constantineStars": { "type": "integer", "description": "Best stars (0-3) on Bridges of Constantine map." },
+        "timgadStars": { "type": "integer", "description": "Best stars (0-3) on Timgad Ruins map." },
+        "tassiliStars": { "type": "integer", "description": "Best stars (0-3) on Tassili / Taghit Oasis map." },
+        "djurdjuraStars": { "type": "integer", "description": "Best stars (0-3) on Snowy Djurdjura Mountains map." },
+        "archerCardLevel": { "type": "integer", "description": "Permanent card level (1-5) for Archer defense." },
+        "cannonCardLevel": { "type": "integer", "description": "Permanent card level (1-5) for Heavy Cannon defense." },
+        "frostCardLevel": { "type": "integer", "description": "Permanent card level (1-5) for Frost defense." },
+        "lightningCardLevel": { "type": "integer", "description": "Permanent card level (1-5) for Lightning/Tesla defense." },
+        "equippedSkin": { "type": "string", "enum": ["classic", "royal_gold", "emerald_crescent", "sahara_sunset"], "description": "Active castle theme skin." },
+        "ownedSkins": { "type": "array", "description": "List of unlocked castle skin identifiers (max 10)." },
+        "tutorialCompleted": { "type": "boolean", "description": "Whether the player finished or skipped the optional new-player guide." },
+        "dailyStreakDay": { "type": "integer", "description": "Current 7-day login streak progress (0-7)." },
+        "lastDailyClaimDayKey": { "type": "string", "description": "YYYY-MM-DD key of last claimed daily login reward." },
+        "freeChestLastClaimMs": { "type": "integer", "description": "Epoch milliseconds of last 6-hour free chest claim." },
+        "dailyKills": { "type": "integer", "description": "Enemies defeated today for daily missions." },
+        "dailyWins": { "type": "integer", "description": "Battles won today for daily missions." },
+        "dailyUpgrades": { "type": "integer", "description": "Defense upgrades performed today for daily missions." },
+        "dailyResetDayKey": { "type": "string", "description": "YYYY-MM-DD key for current daily missions cycle." },
+        "claimedMissionIds": { "type": "array", "description": "Daily mission IDs claimed today (max 10)." },
+        "encryptedVault": { "type": "string", "description": "AES-256-GCM encrypted snapshot of sensitive player currencies and progression." },
+        "vaultSeal": { "type": "string", "description": "Keystore-backed HMAC-SHA256 integrity seal for Gold, Gems, and card levels." },
+        "accountStatus": { "type": "string", "enum": ["active", "flagged", "banned"], "description": "Moderation status managed exclusively by owner/admins and the anti-cheat bot." },
+        "banReason": { "type": "string", "description": "Reason recorded when an account is flagged or banned." },
+        "riskScore": { "type": "integer", "description": "Latest anti-cheat risk score (0-100)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp when profile was created." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp when profile was last updated." }
       },
       "required": [
-        "userId",
-        "displayName",
-        "avatarKey",
-        "gems",
-        "gold",
-        "xp",
-        "level",
-        "totalWins",
-        "totalKills",
-        "totalStars",
-        "casbahStars",
-        "constantineStars",
-        "timgadStars",
-        "tassiliStars",
-        "djurdjuraStars",
-        "archerCardLevel",
-        "cannonCardLevel",
-        "frostCardLevel",
-        "lightningCardLevel",
-        "equippedSkin",
-        "ownedSkins",
-        "tutorialCompleted",
-        "dailyStreakDay",
-        "lastDailyClaimDayKey",
-        "freeChestLastClaimMs",
-        "dailyKills",
-        "dailyWins",
-        "dailyUpgrades",
-        "dailyResetDayKey",
-        "claimedMissionIds",
-        "createdAt",
-        "updatedAt"
+        "userId", "displayName", "avatarKey", "gems", "gold", "xp", "level",
+        "totalWins", "totalKills", "totalStars",
+        "casbahStars", "constantineStars", "timgadStars", "tassiliStars", "djurdjuraStars",
+        "archerCardLevel", "cannonCardLevel", "frostCardLevel", "lightningCardLevel",
+        "equippedSkin", "ownedSkins", "tutorialCompleted",
+        "dailyStreakDay", "lastDailyClaimDayKey", "freeChestLastClaimMs",
+        "dailyKills", "dailyWins", "dailyUpgrades", "dailyResetDayKey", "claimedMissionIds",
+        "createdAt", "updatedAt"
       ]
     },
     "BattleRecord": {
@@ -185,66 +60,85 @@
       "description": "Immutable battle history log entry for a completed match.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Authenticated owner UID."
-        },
-        "mapId": {
-          "type": "string",
-          "enum": ["casbah", "constantine", "timgad", "tassili", "djurdjura"],
-          "description": "Identifier of the Algerian map played."
-        },
-        "won": {
-          "type": "boolean",
-          "description": "Whether the castle survived to victory."
-        },
-        "stars": {
-          "type": "integer",
-          "description": "Stars earned (0-3)."
-        },
-        "kills": {
-          "type": "integer",
-          "description": "Enemies defeated in this battle."
-        },
-        "castleHpPercent": {
-          "type": "integer",
-          "description": "Remaining castle HP percentage (0-100)."
-        },
-        "rewardGold": {
-          "type": "integer",
-          "description": "Gold earned from this battle."
-        },
-        "rewardGems": {
-          "type": "integer",
-          "description": "Gems earned from this battle."
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp (FieldValue.serverTimestamp()) when the battle finished."
-        }
+        "userId": { "type": "string" },
+        "mapId": { "type": "string", "enum": ["casbah", "constantine", "timgad", "tassili", "djurdjura"] },
+        "won": { "type": "boolean" },
+        "stars": { "type": "integer" },
+        "kills": { "type": "integer" },
+        "castleHpPercent": { "type": "integer" },
+        "rewardGold": { "type": "integer" },
+        "rewardGems": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "userId",
-        "mapId",
-        "won",
-        "stars",
-        "kills",
-        "castleHpPercent",
-        "rewardGold",
-        "rewardGems",
-        "createdAt"
-      ]
+      "required": ["userId", "mapId", "won", "stars", "kills", "castleHpPercent", "rewardGold", "rewardGems", "createdAt"]
+    },
+    "AdminEntry": {
+      "title": "AdminEntry",
+      "description": "Delegated admin record managed exclusively by the game owner.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "description": "Lowercase Google email address of the delegated admin." },
+        "displayName": { "type": "string", "description": "Display label for the admin." },
+        "role": { "type": "string", "enum": ["admin"] },
+        "addedByEmail": { "type": "string", "description": "Email of the owner who granted admin access." },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "displayName", "role", "addedByEmail", "createdAt"]
+    },
+    "AntiCheatBotConfig": {
+      "title": "AntiCheatBotConfig",
+      "description": "Configuration and schedule metadata for the periodic DZ Sentinel anti-cheat inspection bot.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "intervalMinutes": { "type": "integer" },
+        "autoFlagThreshold": { "type": "integer" },
+        "autoBanThreshold": { "type": "integer" },
+        "autoBanEnabled": { "type": "boolean" },
+        "lastScanAtMs": { "type": "integer" },
+        "lastScanBy": { "type": "string" },
+        "totalScansRun": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enabled", "intervalMinutes", "autoFlagThreshold", "autoBanThreshold", "autoBanEnabled", "lastScanAtMs", "lastScanBy", "totalScansRun", "updatedAt"]
+    },
+    "SecurityScanReport": {
+      "title": "SecurityScanReport",
+      "description": "Immutable audit log produced by each periodic or manual run of the anti-cheat bot.",
+      "type": "object",
+      "properties": {
+        "triggeredByEmail": { "type": "string" },
+        "triggerType": { "type": "string", "enum": ["periodic_auto", "manual_admin", "background_job"] },
+        "accountsScanned": { "type": "integer" },
+        "suspiciousFound": { "type": "integer" },
+        "autoFlaggedCount": { "type": "integer" },
+        "summary": { "type": "string" },
+        "flaggedUserIds": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["triggeredByEmail", "triggerType", "accountsScanned", "suspiciousFound", "autoFlaggedCount", "summary", "flaggedUserIds", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/PlayerProfile" },
-      "description": "Player cloud profile, currencies, card levels, skins, map stars, and daily missions."
+      "description": "Player cloud profile, currencies, card levels, skins, map stars, daily missions, and moderation status."
     },
     "/users/{userId}/battles/{battleId}": {
       "schema": { "$ref": "#/entities/BattleRecord" },
       "description": "User-scoped history of completed castle defense battles."
+    },
+    "/admins/{adminEmail}": {
+      "schema": { "$ref": "#/entities/AdminEntry" },
+      "description": "Delegated admin accounts assigned solely by the game owner."
+    },
+    "/bot_config/{configId}": {
+      "schema": { "$ref": "#/entities/AntiCheatBotConfig" },
+      "description": "Periodic anti-cheat sentinel bot configuration (doc ID: sentinel)."
+    },
+    "/security_scans/{scanId}": {
+      "schema": { "$ref": "#/entities/SecurityScanReport" },
+      "description": "Immutable audit history of periodic and manual anti-cheat bot scans."
     }
   }
 }

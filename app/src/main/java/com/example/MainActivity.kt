@@ -9,14 +9,23 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.AssignmentTurnedIn
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -43,6 +52,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
@@ -52,13 +63,19 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.auth.signOutFromApp
+import com.example.data.AdminRepository
+import com.example.data.AdminRole
 import com.example.data.PlayerRepository
 import com.example.game.model.DefenseType
 import com.example.game.model.MapConfig
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalAppStrings
+import com.example.i18n.bannedScreenSubtitle
+import com.example.i18n.bannedScreenTitle
+import com.example.i18n.navAdmin
 import com.example.i18n.stringsFor
 import com.example.security.SecureVault
+import com.example.ui.admin.AdminControlPanelScreen
 import com.example.ui.auth.AuthScreen
 import com.example.ui.battle.BattleScreen
 import com.example.ui.maps.MapsTabScreen
@@ -67,6 +84,7 @@ import com.example.ui.profile.ProfileTabScreen
 import com.example.ui.shop.ShopTabScreen
 import com.example.ui.theme.ClashOfDzTheme
 import com.example.ui.tutorial.NewPlayerGuideDialog
+import com.example.viewmodel.AdminViewModel
 import com.example.viewmodel.BattleViewModel
 import com.example.viewmodel.PlayerViewModel
 import com.example.viewmodel.UiState
@@ -115,7 +133,8 @@ private enum class HomeTab(val icon: ImageVector, val tag: String) {
     MAPS(Icons.Rounded.Map, "nav_tab_maps"),
     MISSIONS(Icons.Rounded.AssignmentTurnedIn, "nav_tab_missions"),
     SHOP(Icons.Rounded.Storefront, "nav_tab_shop"),
-    PROFILE(Icons.Rounded.Person, "nav_tab_profile")
+    PROFILE(Icons.Rounded.Person, "nav_tab_profile"),
+    ADMIN(Icons.Rounded.AdminPanelSettings, "nav_tab_admin")
 }
 
 @Composable
@@ -144,6 +163,7 @@ fun ClashOfDzRoot(
         key(user.uid) {
             AuthenticatedClashOfDzApp(
                 currentUserId = user.uid,
+                userEmail = user.email,
                 initialDisplayName = user.displayName,
                 selectedLanguage = selectedLanguage,
                 onSelectLanguage = onSelectLanguage
@@ -155,6 +175,7 @@ fun ClashOfDzRoot(
 @Composable
 private fun AuthenticatedClashOfDzApp(
     currentUserId: String,
+    userEmail: String?,
     initialDisplayName: String?,
     selectedLanguage: AppLanguage,
     onSelectLanguage: (AppLanguage) -> Unit
@@ -164,6 +185,15 @@ private fun AuthenticatedClashOfDzApp(
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
+    val db = remember(context) {
+        val databaseId = context.getString(R.string.firestore_database_id)
+        FirebaseFirestore.getInstance(databaseId)
+    }
+
+    val adminRole by remember(currentUserId, userEmail) {
+        AdminRepository(db).observeAdminRole(userEmail)
+    }.collectAsStateWithLifecycle(initialValue = AdminRole.NONE)
+
     val playerViewModel: PlayerViewModel = viewModel(
         key = currentUserId,
         factory = viewModelFactory {
@@ -172,15 +202,38 @@ private fun AuthenticatedClashOfDzApp(
                     "APPLICATION_KEY missing from CreationExtras"
                 }
                 val databaseId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(databaseId)
+                val firestore = FirebaseFirestore.getInstance(databaseId)
                 PlayerViewModel(
-                    repository = PlayerRepository(db),
+                    repository = PlayerRepository(firestore),
                     currentUserId = currentUserId,
                     initialDisplayName = initialDisplayName
                 )
             }
         }
     )
+
+    val adminViewModel: AdminViewModel? = if (adminRole != AdminRole.NONE) {
+        viewModel(
+            key = "${currentUserId}_admin_${adminRole.name}",
+            factory = viewModelFactory {
+                initializer {
+                    val app = checkNotNull(this[APPLICATION_KEY]) {
+                        "APPLICATION_KEY missing from CreationExtras"
+                    }
+                    val databaseId = app.getString(R.string.firestore_database_id)
+                    val firestore = FirebaseFirestore.getInstance(databaseId)
+                    AdminViewModel(
+                        appContext = app.applicationContext,
+                        repository = AdminRepository(firestore),
+                        userEmail = userEmail,
+                        role = adminRole
+                    )
+                }
+            }
+        )
+    } else {
+        null
+    }
 
     val profileState by playerViewModel.profileState.collectAsStateWithLifecycle()
     val recentBattlesState by playerViewModel.recentBattlesState.collectAsStateWithLifecycle()
@@ -195,10 +248,27 @@ private fun AuthenticatedClashOfDzApp(
         }
     }
 
+    if (adminViewModel != null) {
+        val adminFeedback by adminViewModel.feedbackMessage.collectAsStateWithLifecycle()
+        LaunchedEffect(adminFeedback) {
+            val msg = adminFeedback
+            if (msg != null) {
+                snackbarHostState.showSnackbar(msg)
+                adminViewModel.clearFeedback()
+            }
+        }
+    }
+
     var currentTab by remember { mutableStateOf(HomeTab.MAPS) }
     var activeBattleMap by remember { mutableStateOf<MapConfig?>(null) }
     var battleSessionCounter by remember { mutableIntStateOf(0) }
     var showGuideDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(adminRole) {
+        if (adminRole == AdminRole.NONE && currentTab == HomeTab.ADMIN) {
+            currentTab = HomeTab.MAPS
+        }
+    }
 
     when (val state = profileState) {
         UiState.Loading -> {
@@ -251,7 +321,12 @@ private fun AuthenticatedClashOfDzApp(
             val profile = state.data
             val battleMap = activeBattleMap
 
-            if (battleMap != null) {
+            if (profile.accountStatus == "banned" && adminRole != AdminRole.OWNER) {
+                BannedAccountScreen(
+                    banReason = profile.banReason,
+                    onSignOut = { signOutFromApp(credentialManager, scope) }
+                )
+            } else if (battleMap != null) {
                 val battleKey = "${currentUserId}_${battleMap.id}_$battleSessionCounter"
                 val cardLevels = remember(
                     profile.archerCardLevel,
@@ -304,16 +379,24 @@ private fun AuthenticatedClashOfDzApp(
                     }
                 )
             } else {
+                val visibleTabs = remember(adminRole) {
+                    if (adminRole != AdminRole.NONE) {
+                        HomeTab.entries
+                    } else {
+                        HomeTab.entries.filter { it != HomeTab.ADMIN }
+                    }
+                }
                 Scaffold(
                     snackbarHost = { SnackbarHost(snackbarHostState) },
                     bottomBar = {
                         NavigationBar {
-                            HomeTab.entries.forEach { tab ->
+                            visibleTabs.forEach { tab ->
                                 val label = when (tab) {
                                     HomeTab.MAPS -> strings.navMaps
                                     HomeTab.MISSIONS -> strings.navMissions
                                     HomeTab.SHOP -> strings.navShop
                                     HomeTab.PROFILE -> strings.navProfile
+                                    HomeTab.ADMIN -> strings.navAdmin
                                 }
                                 NavigationBarItem(
                                     selected = currentTab == tab,
@@ -377,6 +460,14 @@ private fun AuthenticatedClashOfDzApp(
                                 modifier = Modifier.padding(innerPadding)
                             )
                         }
+                        HomeTab.ADMIN -> {
+                            if (adminViewModel != null) {
+                                AdminControlPanelScreen(
+                                    adminViewModel = adminViewModel,
+                                    modifier = Modifier.padding(innerPadding)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -390,6 +481,91 @@ private fun AuthenticatedClashOfDzApp(
                             }
                         }
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BannedAccountScreen(
+    banReason: String,
+    onSignOut: () -> Unit
+) {
+    val strings = LocalAppStrings.current
+    Scaffold { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 460.dp),
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)
+                )
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Block,
+                        contentDescription = strings.bannedScreenTitle,
+                        tint = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.size(56.dp)
+                    )
+                    Text(
+                        text = strings.bannedScreenTitle,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = strings.bannedScreenSubtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                    if (banReason.isNotBlank()) {
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surface
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = banReason,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp)
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = onSignOut,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("banned_sign_out_button")
+                    ) {
+                        Text(strings.signOutBtn)
+                    }
                 }
             }
         }

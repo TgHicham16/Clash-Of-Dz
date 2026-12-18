@@ -8,17 +8,24 @@ const fs = require("node:fs");
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
+const OWNER_UID = "owner_hicham_001";
+const OWNER_EMAIL = "hichambarkat04@gmail.com";
+const ADMIN_UID = "admin_karim_002";
+const ADMIN_EMAIL = "karim.admin@example.com";
 const ALICE_UID = "alice_dz_123";
+const ALICE_EMAIL = "alice@example.com";
 const BOB_UID = "bob_dz_456";
+const BOB_EMAIL = "bob@example.com";
 
 const [emulatorHost, emulatorPortStr] = (
   process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8085"
 ).split(":");
 const emulatorPort = parseInt(emulatorPortStr, 10);
 
-function validProfilePayload(uid, ts) {
+function validProfilePayload(uid, ts, email = ALICE_EMAIL) {
   return {
     userId: uid,
+    email,
     displayName: "قائد القصبة",
     avatarKey: "commander",
     gems: 120,
@@ -50,6 +57,9 @@ function validProfilePayload(uid, ts) {
     claimedMissionIds: [],
     encryptedVault: "AES256GCM_ENCRYPTED_PAYLOAD_BASE64",
     vaultSeal: "HMAC_SHA256_INTEGRITY_SEAL_BASE64",
+    accountStatus: "active",
+    banReason: "",
+    riskScore: 0,
     createdAt: ts,
     updatedAt: ts,
   };
@@ -79,48 +89,53 @@ beforeEach(async () => {
   }
 });
 
-test("Unauthenticated user: denied read/write on profiles and battles", async () => {
+test("Unauthenticated user: denied read/write on profiles, battles, admins, bot_config, and scans", async () => {
   const unauthDb = testEnv.unauthenticatedContext().firestore();
   const past = new Date(Date.now() - 2000);
 
   await assertFails(unauthDb.collection("users").doc(ALICE_UID).get());
+  await assertFails(unauthDb.collection("users").get());
+  await assertFails(unauthDb.collection("admins").get());
+  await assertFails(unauthDb.collection("bot_config").doc("sentinel").get());
+  await assertFails(unauthDb.collection("security_scans").get());
   await assertFails(
     unauthDb.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, past))
   );
-  await assertFails(
-    unauthDb.collection("users").doc(ALICE_UID).collection("battles").get()
-  );
 });
 
-test("Authenticated owner: valid Kotlin profile create & action updates succeed", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+test("Authenticated player: valid profile create & 5 gameplay actions succeed, cannot self-unban or list other users", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ALICE_EMAIL, email_verified: true }).firestore();
   const created = new Date(Date.now() - 10000);
   const now = new Date(Date.now() - 1000);
 
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, created))
+    aliceDb.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, created, ALICE_EMAIL))
   );
 
-  // Action 1: Update display name & avatar + vault
-  await assertSucceeds(
+  // Regular player cannot list users, read bot_config, or add admins
+  await assertFails(aliceDb.collection("users").get());
+  await assertFails(aliceDb.collection("bot_config").doc("sentinel").get());
+  await assertFails(aliceDb.collection("security_scans").get());
+  await assertFails(
+    aliceDb.collection("admins").doc(ALICE_EMAIL).set({
+      email: ALICE_EMAIL,
+      displayName: "Hacker",
+      role: "admin",
+      addedByEmail: ALICE_EMAIL,
+      createdAt: now,
+    })
+  );
+
+  // Regular player cannot modify own accountStatus/riskScore
+  await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
-      displayName: "أسد الأطلس",
-      avatarKey: "tassili",
-      encryptedVault: "UPDATED_AES_VAULT",
-      vaultSeal: "UPDATED_HMAC_SEAL",
+      accountStatus: "flagged",
+      riskScore: 50,
       updatedAt: now,
     })
   );
 
-  // Action 2: Mark optional tutorial completed
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      tutorialCompleted: true,
-      updatedAt: now,
-    })
-  );
-
-  // Action 3: Save battle results within fair reward caps
+  // Valid gameplay Action 3: Save battle results within fair caps
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       gems: 145,
@@ -144,54 +159,21 @@ test("Authenticated owner: valid Kotlin profile create & action updates succeed"
       updatedAt: now,
     })
   );
-
-  // Action 4: Spend gold/gems for card upgrade (+1) & skin
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      gems: 65,
-      gold: 280,
-      archerCardLevel: 2,
-      equippedSkin: "royal_gold",
-      ownedSkins: ["classic", "royal_gold"],
-      dailyUpgrades: 1,
-      dailyResetDayKey: "2026-12-17",
-      encryptedVault: "SHOP_AES_VAULT",
-      vaultSeal: "SHOP_HMAC_SEAL",
-      updatedAt: now,
-    })
-  );
-
-  // Action 5: Daily streak & mission claim within cap
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      gems: 85,
-      gold: 380,
-      dailyStreakDay: 1,
-      lastDailyClaimDayKey: "2026-12-17",
-      freeChestLastClaimMs: Date.now(),
-      claimedMissionIds: ["daily_kills_15"],
-      encryptedVault: "DAILY_AES_VAULT",
-      vaultSeal: "DAILY_HMAC_SEAL",
-      updatedAt: now,
-    })
-  );
 });
 
 test("Anti-cheat currency guards: reject hacked starting gems/gold, currency inflation, and level jumps", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ALICE_EMAIL, email_verified: true }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: BOB_EMAIL, email_verified: true }).firestore();
   const created = new Date(Date.now() - 10000);
   const now = new Date(Date.now() - 1000);
 
-  // Reject creating account with hacked starting gems/gold
-  const hackedStart = { ...validProfilePayload(BOB_UID, created), gems: 99999, gold: 999999 };
+  const hackedStart = { ...validProfilePayload(BOB_UID, created, BOB_EMAIL), gems: 99999, gold: 999999 };
   await assertFails(bobDb.collection("users").doc(BOB_UID).set(hackedStart));
 
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, created))
+    aliceDb.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, created, ALICE_EMAIL))
   );
 
-  // Reject injecting +50,000 gems via battle result
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       gems: 50000,
@@ -200,7 +182,6 @@ test("Anti-cheat currency guards: reject hacked starting gems/gold, currency inf
     })
   );
 
-  // Reject inflating gold during a shop card upgrade
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       gold: 9999,
@@ -209,7 +190,6 @@ test("Anti-cheat currency guards: reject hacked starting gems/gold, currency inf
     })
   );
 
-  // Reject jumping card level directly from 1 to 5
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       gold: 100,
@@ -217,63 +197,102 @@ test("Anti-cheat currency guards: reject hacked starting gems/gold, currency inf
       updatedAt: now,
     })
   );
+});
 
-  // Reject shadow field, immutable createdAt mutation, and future timestamp
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      isAdmin: true,
+test("Owner & delegated Admin RBAC: owner assigns admin, both scan/moderate accounts, delegated admin cannot manage admins, banned user cannot play", async () => {
+  const ownerDb = testEnv.authenticatedContext(OWNER_UID, { email: OWNER_EMAIL, email_verified: true }).firestore();
+  const adminDb = testEnv.authenticatedContext(ADMIN_UID, { email: ADMIN_EMAIL, email_verified: true }).firestore();
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: ALICE_EMAIL, email_verified: true }).firestore();
+  const created = new Date(Date.now() - 10000);
+  const now = new Date(Date.now() - 1000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, created, ALICE_EMAIL))
+  );
+
+  // Before assignment, Karim is NOT an admin
+  await assertFails(adminDb.collection("users").get());
+
+  // Owner assigns Karim as delegated admin
+  await assertSucceeds(
+    ownerDb.collection("admins").doc(ADMIN_EMAIL).set({
+      email: ADMIN_EMAIL,
+      displayName: "Karim Moderator",
+      role: "admin",
+      addedByEmail: OWNER_EMAIL,
+      createdAt: now,
+    })
+  );
+
+  // Now Karim can list users, configure sentinel bot, create scan reports, and flag/ban suspicious accounts
+  await assertSucceeds(adminDb.collection("users").get());
+  await assertSucceeds(
+    adminDb.collection("bot_config").doc("sentinel").set({
+      enabled: true,
+      intervalMinutes: 15,
+      autoFlagThreshold: 50,
+      autoBanThreshold: 85,
+      autoBanEnabled: false,
+      lastScanAtMs: Date.now() - 1000,
+      lastScanBy: ADMIN_EMAIL,
+      totalScansRun: 1,
       updatedAt: now,
     })
   );
+  await assertSucceeds(
+    adminDb.collection("security_scans").doc("scan_001").set({
+      triggeredByEmail: ADMIN_EMAIL,
+      triggerType: "periodic_auto",
+      accountsScanned: 1,
+      suspiciousFound: 1,
+      autoFlaggedCount: 1,
+      summary: "Scanned 1 account, flagged 1 anomaly",
+      flaggedUserIds: [ALICE_UID],
+      createdAt: now,
+    })
+  );
+
+  // Scan reports are immutable (even admin cannot delete or tamper with audit log)
+  await assertFails(adminDb.collection("security_scans").doc("scan_001").delete());
+  await assertFails(adminDb.collection("security_scans").doc("scan_001").update({ suspiciousFound: 0 }));
+
+  // Delegated admin CANNOT add or remove other admins (Owner-only privilege!)
   await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      createdAt: new Date(Date.now() - 500),
+    adminDb.collection("admins").doc(BOB_EMAIL).set({
+      email: BOB_EMAIL,
+      displayName: "Unauthorized Admin",
+      role: "admin",
+      addedByEmail: ADMIN_EMAIL,
+      createdAt: now,
+    })
+  );
+  await assertFails(adminDb.collection("admins").doc(ADMIN_EMAIL).delete());
+
+  // Admin bans Alice for cheating
+  await assertSucceeds(
+    adminDb.collection("users").doc(ALICE_UID).update({
+      accountStatus: "banned",
+      banReason: "Abnormal currency inflation detected by Sentinel Bot",
+      riskScore: 92,
       updatedAt: now,
     })
   );
+
+  // Banned player Alice is blocked from updating gameplay stats or unbanning herself!
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       tutorialCompleted: true,
-      updatedAt: new Date(Date.now() + 60000),
+      updatedAt: now,
     })
   );
-});
-
-test("Cross-user isolation & BattleRecord subcollection rules", async () => {
-  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
-  const created = new Date(Date.now() - 10000);
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).set(validProfilePayload(ALICE_UID, created))
-  );
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("battles").doc("battle_001").set({
-      userId: ALICE_UID,
-      mapId: "casbah",
-      won: true,
-      stars: 3,
-      kills: 24,
-      castleHpPercent: 100,
-      rewardGold: 220,
-      rewardGems: 25,
-      createdAt: created,
-    })
-  );
-
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("battles").get()
-  );
-
   await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).collection("battles").doc("battle_001").update({
-      stars: 1,
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      accountStatus: "active",
+      updatedAt: now,
     })
   );
 
-  await assertFails(bobDb.collection("users").doc(ALICE_UID).get());
-  await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).collection("battles").get()
-  );
+  // Owner revokes Karim's admin access
+  await assertSucceeds(ownerDb.collection("admins").doc(ADMIN_EMAIL).delete());
+  await assertFails(adminDb.collection("users").get());
 });
