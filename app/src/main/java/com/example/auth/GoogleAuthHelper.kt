@@ -91,7 +91,7 @@ fun attemptAutoSignIn(
     }
 }
 
-private fun parseAuthErrorMessage(e: Exception, clientId: String?): String {
+private fun parseAuthErrorMessage(e: Exception): String {
     val msg = e.message.orEmpty()
     return when {
         msg.contains("restricted to administrators", ignoreCase = true) ->
@@ -108,7 +108,7 @@ private suspend fun signInOrLinkCredential(credential: AuthCredential) {
         try {
             currentUser.linkWithCredential(credential).await()
             return
-        } catch (e: FirebaseAuthUserCollisionException) {
+        } catch (_: FirebaseAuthUserCollisionException) {
             Log.w("Auth", "Credential already belongs to another account; signing in to it")
         }
     }
@@ -157,7 +157,7 @@ fun onGoogleSignInClicked(
             throw e
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(parseAuthErrorMessage(e, clientId))
+            onAuthError(parseAuthErrorMessage(e))
         }
     }
 }
@@ -166,6 +166,7 @@ fun onGoogleSignInClicked(
  * Starts Firebase's real SMS phone-verification flow. A phone number is not
  * considered authenticated until Firebase completes verification.
  */
+@Suppress("unused")
 fun startPhoneVerification(
     context: Context,
     e164PhoneNumber: String,
@@ -188,14 +189,14 @@ fun startPhoneVerification(
                     throw e
                 } catch (e: Exception) {
                     Log.e("Auth", "Automatic phone verification sign-in failed", e)
-                    onError(parseAuthErrorMessage(e, null))
+                    onError(parseAuthErrorMessage(e))
                 }
             }
         }
 
         override fun onVerificationFailed(exception: com.google.firebase.FirebaseException) {
             Log.e("Auth", "Phone verification request failed", exception)
-            onError(parseAuthErrorMessage(exception, null))
+            onError(parseAuthErrorMessage(exception))
         }
 
         override fun onCodeSent(
@@ -215,10 +216,11 @@ fun startPhoneVerification(
         PhoneAuthProvider.verifyPhoneNumber(options)
     } catch (e: Exception) {
         Log.e("Auth", "Could not start phone verification", e)
-        onError(parseAuthErrorMessage(e, null))
+        onError(parseAuthErrorMessage(e))
     }
 }
 
+@Suppress("unused")
 fun verifyPhoneSmsCode(
     verificationId: String,
     smsCode: String,

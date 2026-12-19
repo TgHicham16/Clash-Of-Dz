@@ -110,6 +110,7 @@ object HeritageCodexCatalog {
         )
     )
 
+    @Suppress("unused")
     val validIds: Set<String> = entries.map { it.id }.toSet()
 }
 
@@ -135,6 +136,7 @@ object NumidianHeroConfig {
         AppLanguage.ES -> "Yugurta • Caballero Númida"
     }
 
+    @Suppress("unused")
     fun subtitle(lang: AppLanguage, level: Int): String {
         val bonus = passiveTowerBonusPercent(level)
         val heal = castleHealPercent(level)

@@ -32,6 +32,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+import kotlin.time.Duration.Companion.seconds
+
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
     data class Success<T>(val data: T) : UiState<T>
@@ -40,7 +42,7 @@ sealed interface UiState<out T> {
 
 class PlayerViewModel(
     private val repository: PlayerRepository,
-    private val currentUserId: String,
+    currentUserId: String,
     initialDisplayName: String?,
     legalConsentVersion: String = "",
     legalAcceptedAtMs: Long = 0L
@@ -149,7 +151,7 @@ class PlayerViewModel(
             }
         }
         viewModelScope.launch {
-            delay(12_000L)
+            delay(12.seconds)
             if (profileState.value is UiState.Loading && _profileInitError.value == null) {
                 val timeoutMsg = "تعذر الاتصال بخادم اللعبة. يرجى التحقق من اتصال الإنترنت وإعادة المحاولة."
                 _feedbackMessage.value = timeoutMsg

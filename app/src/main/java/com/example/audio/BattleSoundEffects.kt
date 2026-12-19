@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.time.Duration.Companion.milliseconds
 
 enum class BattleSfxType {
     TOWER_PLACE,
@@ -28,7 +29,7 @@ enum class BattleSfxType {
  */
 class BattleSoundEffects(
     initialEnabled: Boolean = true,
-    initialVolume: Float = 0.80f
+    initialVolume: Float = 0.80f,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -64,7 +65,7 @@ class BattleSoundEffects(
 
     fun play(type: BattleSfxType) {
         val currentVol = volume
-        if (!isEnabled || currentVol <= 0.01f) return
+        if (!isEnabled || (currentVol <= 0.01f)) return
         if (type == BattleSfxType.ENEMY_HIT) {
             val now = System.currentTimeMillis()
             if (now - lastHitMs < 130L) return
@@ -96,7 +97,7 @@ class BattleSoundEffects(
                 track.setVolume((currentVol * 0.65f).coerceIn(0f, 1f))
                 track.play()
                 val durationMs = (pcm.size * 1000L / SAMPLE_RATE) + 45L
-                kotlinx.coroutines.delay(durationMs)
+                kotlinx.coroutines.delay(durationMs.milliseconds)
                 track.stop()
                 track.release()
             }.onFailure { err ->
