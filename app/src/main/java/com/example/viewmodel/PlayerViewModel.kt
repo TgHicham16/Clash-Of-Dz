@@ -21,14 +21,18 @@ import com.example.i18n.AppStrings
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+import kotlin.time.Duration.Companion.seconds
 
 sealed interface UiState<out T> {
     data object Loading : UiState<Nothing>
@@ -38,7 +42,7 @@ sealed interface UiState<out T> {
 
 class PlayerViewModel(
     private val repository: PlayerRepository,
-    private val currentUserId: String,
+    currentUserId: String,
     initialDisplayName: String?,
     legalConsentVersion: String = "",
     legalAcceptedAtMs: Long = 0L
@@ -72,10 +76,18 @@ class PlayerViewModel(
             initialValue = emptyList()
         )
 
-    val profileState: StateFlow<UiState<PlayerProfile>> = repository.observeProfile(currentUserId)
-        .map<PlayerProfile?, UiState<PlayerProfile>> { profile ->
-            if (profile != null) UiState.Success(profile) else UiState.Loading
+    private val _profileInitError = MutableStateFlow<String?>(null)
+
+    val profileState: StateFlow<UiState<PlayerProfile>> = combine(
+        repository.observeProfile(currentUserId),
+        _profileInitError
+    ) { profile, initErr ->
+        when {
+            profile != null -> UiState.Success(profile)
+            initErr != null -> UiState.Error(initErr)
+            else -> UiState.Loading
         }
+    }
         .catch { error ->
             val firestoreError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()
@@ -128,7 +140,22 @@ class PlayerViewModel(
                 legalAcceptedAtMs = legalAcceptedAtMs
             )
             result.onFailure { err ->
-                _feedbackMessage.value = err.localizedMessage ?: "Cloud profile initialization failed."
+                val rawMsg = err.localizedMessage ?: "Cloud profile initialization failed."
+                val msg = if (rawMsg.contains("offline", ignoreCase = true) || rawMsg.contains("UNAVAILABLE", ignoreCase = true)) {
+                    "تعذر الاتصال بالخادم (الجهاز غير متصل بالإنترنت). يرجى التأكد من تشغيل الإنترنت وإعادة المحاولة."
+                } else {
+                    rawMsg
+                }
+                _feedbackMessage.value = msg
+                _profileInitError.value = msg
+            }
+        }
+        viewModelScope.launch {
+            delay(12.seconds)
+            if (profileState.value is UiState.Loading && _profileInitError.value == null) {
+                val timeoutMsg = "تعذر الاتصال بخادم اللعبة. يرجى التحقق من اتصال الإنترنت وإعادة المحاولة."
+                _feedbackMessage.value = timeoutMsg
+                _profileInitError.value = timeoutMsg
             }
         }
     }

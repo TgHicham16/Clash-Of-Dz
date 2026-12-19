@@ -13,7 +13,7 @@ val CairoFontFamily = FontFamily(
     Font(R.font.cairo, FontWeight.Medium),
     Font(R.font.cairo, FontWeight.SemiBold),
     Font(R.font.cairo, FontWeight.Bold),
-    Font(R.font.cairo, FontWeight.ExtraBold)
+    Font(R.font.cairo, FontWeight.ExtraBold),
 )
 
 val TajawalFontFamily = FontFamily(

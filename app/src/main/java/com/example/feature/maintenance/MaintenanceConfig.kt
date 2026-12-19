@@ -36,6 +36,7 @@ data class MaintenanceConfig(
             AppLanguage.ES -> "Estamos mejorando Clash of DZ para ofrecerte una mejor experiencia. ¡Vuelve pronto!"
         }
 
+        @Suppress("unused")
         fun ownerBypassNoteFor(language: AppLanguage): String = when (language) {
             AppLanguage.AR -> "وضع الصيانة مفعّل حالياً (أنت متصل بصفتك المالك)"
             AppLanguage.EN -> "Maintenance mode is active (Owner access enabled)"

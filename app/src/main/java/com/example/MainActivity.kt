@@ -1,5 +1,7 @@
 package com.example
 
+import com.example.data.getFirestoreInstance
+
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -48,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -110,7 +113,6 @@ import com.example.viewmodel.UiState
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 
 private const val PREF_KEY_APP_LANG = "app_lang"
 private const val PREF_KEY_MUSIC_ENABLED = "music_enabled"
@@ -145,13 +147,13 @@ class MainActivity : ComponentActivity() {
 
         gameMusicPlayer = GameMusicPlayer(
             initialEnabled = initialMusicOn,
-            initialVolume = initialMusicVol
+            initialVolume = initialMusicVol,
         ).also {
             it.startIfEnabled()
         }
         battleSoundEffects = BattleSoundEffects(
             initialEnabled = initialSfxOn,
-            initialVolume = initialSfxVol
+            initialVolume = initialSfxVol,
         )
 
         setContent {
@@ -160,7 +162,7 @@ class MainActivity : ComponentActivity() {
                 val savedCode = SecureVault.getEncryptedPref(context, PREF_KEY_APP_LANG)
                 mutableStateOf(
                     if (savedCode.isNullOrBlank()) AppLanguage.detectFromDeviceLocale()
-                    else AppLanguage.fromCode(savedCode)
+                    else AppLanguage.fromCode(savedCode),
                 )
             }
             var musicEnabled by remember { mutableStateOf(initialMusicOn) }
@@ -168,7 +170,7 @@ class MainActivity : ComponentActivity() {
             var sfxEnabled by remember { mutableStateOf(initialSfxOn) }
             var sfxVolume by remember { mutableFloatStateOf(initialSfxVol) }
             var legalVersion by remember { mutableStateOf(savedLegalVer) }
-            var legalAcceptedAtMs by remember { mutableStateOf(savedLegalTs) }
+            var legalAcceptedAtMs by remember { mutableLongStateOf(savedLegalTs) }
 
             val appStrings = remember(appLanguage) { stringsFor(appLanguage) }
             val layoutDirection = if (appLanguage.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
@@ -217,21 +219,20 @@ class MainActivity : ComponentActivity() {
             ClashOfDzTheme {
                 CompositionLocalProvider(
                     LocalAppStrings provides appStrings,
-                    LocalLayoutDirection provides layoutDirection
+                    LocalLayoutDirection provides layoutDirection,
                 ) {
                     MaintenanceGate(language = appLanguage) {
                         if (legalVersion != CURRENT_LEGAL_CONSENT_VERSION) {
                             LegalConsentScreen(
                                 selectedLanguage = appLanguage,
                                 onSelectLanguage = onSelectLanguage,
-                                onAcceptTerms = {
-                                    val nowMs = System.currentTimeMillis()
-                                    legalVersion = CURRENT_LEGAL_CONSENT_VERSION
-                                    legalAcceptedAtMs = nowMs
-                                    SecureVault.putEncryptedPref(context, PREF_KEY_LEGAL_VERSION, CURRENT_LEGAL_CONSENT_VERSION)
-                                    SecureVault.putEncryptedPref(context, PREF_KEY_LEGAL_ACCEPTED_AT, nowMs.toString())
-                                }
-                            )
+                            ) {
+                                val nowMs = System.currentTimeMillis()
+                                legalVersion = CURRENT_LEGAL_CONSENT_VERSION
+                                legalAcceptedAtMs = nowMs
+                                SecureVault.putEncryptedPref(context, PREF_KEY_LEGAL_VERSION, CURRENT_LEGAL_CONSENT_VERSION)
+                                SecureVault.putEncryptedPref(context, PREF_KEY_LEGAL_ACCEPTED_AT, nowMs.toString())
+                            }
                         } else {
                             ClashOfDzRoot(
                                 rewardedAdManager = rewardedAdManager,
@@ -249,7 +250,7 @@ class MainActivity : ComponentActivity() {
                                 onToggleSfx = onToggleSfx,
                                 onSfxVolumeChange = onSfxVolumeChange,
                                 selectedLanguage = appLanguage,
-                                onSelectLanguage = onSelectLanguage
+                                onSelectLanguage = onSelectLanguage,
                             )
                         }
                     }
@@ -317,7 +318,7 @@ fun ClashOfDzRoot(
     onToggleSfx: () -> Unit,
     onSfxVolumeChange: (Float) -> Unit,
     selectedLanguage: AppLanguage,
-    onSelectLanguage: (AppLanguage) -> Unit
+    onSelectLanguage: (AppLanguage) -> Unit,
 ) {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
 
@@ -331,14 +332,13 @@ fun ClashOfDzRoot(
 
     val user = currentUser
     if (user == null) {
-        LaunchedEffect(Unit) { gameMusicPlayer.setBattleMode(false) }
+        LaunchedEffect(Unit) { gameMusicPlayer.setBattleMode(inBattle = false) }
         AuthScreen(
             selectedLanguage = selectedLanguage,
             onSelectLanguage = onSelectLanguage,
             musicEnabled = musicEnabled,
             onToggleMusic = onToggleMusic,
-            onAuthSuccess = { currentUser = Firebase.auth.currentUser }
-        )
+        ) { currentUser = Firebase.auth.currentUser }
     } else {
         key(user.uid) {
             AuthenticatedClashOfDzApp(
@@ -360,7 +360,7 @@ fun ClashOfDzRoot(
                 onToggleSfx = onToggleSfx,
                 onSfxVolumeChange = onSfxVolumeChange,
                 selectedLanguage = selectedLanguage,
-                onSelectLanguage = onSelectLanguage
+                onSelectLanguage = onSelectLanguage,
             )
         }
     }
@@ -386,7 +386,7 @@ private fun AuthenticatedClashOfDzApp(
     onToggleSfx: () -> Unit,
     onSfxVolumeChange: (Float) -> Unit,
     selectedLanguage: AppLanguage,
-    onSelectLanguage: (AppLanguage) -> Unit
+    onSelectLanguage: (AppLanguage) -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
@@ -394,8 +394,7 @@ private fun AuthenticatedClashOfDzApp(
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val db = remember(context) {
-        val databaseId = context.getString(R.string.firestore_database_id)
-        FirebaseFirestore.getInstance(databaseId)
+        getFirestoreInstance(context)
     }
 
     val adminRole by remember(currentUserId, userEmail) {
@@ -409,14 +408,13 @@ private fun AuthenticatedClashOfDzApp(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val databaseId = app.getString(R.string.firestore_database_id)
-                val firestore = FirebaseFirestore.getInstance(databaseId)
+                val firestore = getFirestoreInstance(app)
                 PlayerViewModel(
                     repository = PlayerRepository(firestore),
                     currentUserId = currentUserId,
                     initialDisplayName = initialDisplayName,
                     legalConsentVersion = legalConsentVersion,
-                    legalAcceptedAtMs = legalAcceptedAtMs
+                    legalAcceptedAtMs = legalAcceptedAtMs,
                 )
             }
         }
@@ -430,8 +428,7 @@ private fun AuthenticatedClashOfDzApp(
                     val app = checkNotNull(this[APPLICATION_KEY]) {
                         "APPLICATION_KEY missing from CreationExtras"
                     }
-                    val databaseId = app.getString(R.string.firestore_database_id)
-                    val firestore = FirebaseFirestore.getInstance(databaseId)
+                    val firestore = getFirestoreInstance(app)
                     AdminViewModel(
                         appContext = app.applicationContext,
                         repository = AdminRepository(firestore),
@@ -462,8 +459,7 @@ private fun AuthenticatedClashOfDzApp(
     DisposableEffect(playBillingManager, currentUserId) {
         playBillingManager.setListeners(
             onVerifiedPurchase = { verified ->
-                val currentProfile = latestProfile
-                if (currentProfile != null) {
+                latestProfile?.let { currentProfile ->
                     playerViewModel.creditGooglePlayPurchase(currentProfile, verified, latestStrings)
                 }
             },
@@ -473,8 +469,8 @@ private fun AuthenticatedClashOfDzApp(
         )
         onDispose {
             playBillingManager.setListeners(
-                onVerifiedPurchase = {},
-                onPurchaseError = {}
+                onVerifiedPurchase = { _ -> },
+                onPurchaseError = { _ -> },
             )
         }
     }
@@ -501,18 +497,18 @@ private fun AuthenticatedClashOfDzApp(
     var currentTab by remember { mutableStateOf(HomeTab.MAPS) }
     var activeBattleMap by remember { mutableStateOf<MapConfig?>(null) }
     var battleSessionCounter by remember { mutableIntStateOf(0) }
-    var showGuideDialog by remember { mutableStateOf(false) }
-    var showLeaderboardDialog by remember { mutableStateOf(false) }
-    var showCodexDialog by remember { mutableStateOf(false) }
-    var showHeroDialog by remember { mutableStateOf(false) }
-    var showClansDialog by remember { mutableStateOf(false) }
+    var showGuideDialog by remember { mutableStateOf(value = false) }
+    var showLeaderboardDialog by remember { mutableStateOf(value = false) }
+    var showCodexDialog by remember { mutableStateOf(value = false) }
+    var showHeroDialog by remember { mutableStateOf(value = false) }
+    var showClansDialog by remember { mutableStateOf(value = false) }
 
     LaunchedEffect(activeBattleMap != null) {
-        gameMusicPlayer.setBattleMode(activeBattleMap != null)
+        gameMusicPlayer.setBattleMode(inBattle = activeBattleMap != null)
     }
 
     LaunchedEffect(adminRole) {
-        if (adminRole == AdminRole.NONE && currentTab == HomeTab.ADMIN) {
+        if ((adminRole == AdminRole.NONE) && (currentTab == HomeTab.ADMIN)) {
             currentTab = HomeTab.MAPS
         }
     }
@@ -568,7 +564,7 @@ private fun AuthenticatedClashOfDzApp(
             val profile = state.data
             val battleMap = activeBattleMap
 
-            if (profile.accountStatus == "banned" && adminRole != AdminRole.OWNER) {
+            if ((profile.accountStatus == "banned") && (adminRole != AdminRole.OWNER)) {
                 BannedAccountScreen(
                     banReason = profile.banReason,
                     onSignOut = { signOutFromApp(credentialManager, scope) }
@@ -677,7 +673,7 @@ private fun AuthenticatedClashOfDzApp(
                                     activeBattleMap = selectedMap
                                 },
                                 onOpenGuide = { showGuideDialog = true },
-                                onSkipGuide = { playerViewModel.setTutorialCompleted(true) },
+                                onSkipGuide = { playerViewModel.setTutorialCompleted(completed = true) },
                                 onOpenLeaderboard = { showLeaderboardDialog = true },
                                 onOpenCodex = { showCodexDialog = true },
                                 onOpenHero = { showHeroDialog = true },
@@ -717,8 +713,7 @@ private fun AuthenticatedClashOfDzApp(
                                 gemPackPrices = gemPackPrices,
                                 storeProductsReady = storeProductsReady,
                                 onWatchRewardedAd = {
-                                    val activity = context.findActivity()
-                                    if (activity != null) {
+                                    context.findActivity()?.let { activity ->
                                         rewardedAdManager.showAd(
                                             activity = activity,
                                             onRewardEarned = { gems ->
@@ -748,11 +743,7 @@ private fun AuthenticatedClashOfDzApp(
                                 onRetryLoadAd = { rewardedAdManager.preloadAd() },
                                 onBuyGemPack = { pack ->
                                     val activity = context.findActivity()
-                                    val launched = if (activity != null) {
-                                        playBillingManager.launchPurchaseFlow(activity, pack.productId)
-                                    } else {
-                                        false
-                                    }
+                                    val launched = (activity != null) && playBillingManager.launchPurchaseFlow(activity, pack.productId)
                                     if (!launched) {
                                         val msg = when (strings.language) {
                                             AppLanguage.AR -> "بوابة الدفع Google Play / Visa جاهزة وتُفعَّل تلقائياً بعد نشر حزمة (${pack.productId}) في Google Play Console."
@@ -833,9 +824,9 @@ private fun AuthenticatedClashOfDzApp(
                             )
                         }
                         HomeTab.ADMIN -> {
-                            if (adminViewModel != null) {
+                            adminViewModel?.let { vm ->
                                 AdminControlPanelScreen(
-                                    adminViewModel = adminViewModel,
+                                    adminViewModel = vm,
                                     modifier = Modifier.padding(innerPadding)
                                 )
                             }
@@ -850,7 +841,7 @@ private fun AuthenticatedClashOfDzApp(
                         onComplete = {
                             showGuideDialog = false
                             if (!profile.tutorialCompleted) {
-                                playerViewModel.setTutorialCompleted(true)
+                                playerViewModel.setTutorialCompleted(completed = true)
                             }
                         }
                     )

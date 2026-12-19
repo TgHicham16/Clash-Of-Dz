@@ -18,6 +18,7 @@ val AtlasEmeraldLight = Color(0xFF42C994)
 val AtlasEmeraldContainer = Color(0xFFD4F4E7)
 
 val EnemyCoralRed = Color(0xFFD94A40)
+@Suppress("unused")
 val EnemyEmberOrange = Color(0xFFE87E2A)
 val FrostCyan = Color(0xFF36BEDF)
 val LightningViolet = Color(0xFF6B53DC)

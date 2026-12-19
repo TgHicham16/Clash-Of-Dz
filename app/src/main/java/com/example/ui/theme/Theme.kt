@@ -28,7 +28,7 @@ private val LightColorScheme = lightColorScheme(
     onSurface = TextDarkInk,
     surfaceVariant = CasbahWarmSurface,
     onSurfaceVariant = TextMutedInk,
-    outline = Color(0xFFBBD0DE)
+    outline = Color(0xFFBBD0DE),
 )
 
 private val DarkColorScheme = darkColorScheme(

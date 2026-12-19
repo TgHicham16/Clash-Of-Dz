@@ -14,6 +14,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "231033800630-lnjk9ckdvt914add6s7rufvqklq0ak4c.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.hicham.clashofdz",
+            "certificate_hash": "3721907482b025d7b55436dfa7ead90fb96139a5"
+          }
+        },
+        {
           "client_id": "231033800630-0vgf76b0dk8sat7c969sluhp6bjv8e5g.apps.googleusercontent.com",
           "client_type": 3
         }
@@ -25,6 +33,7 @@
       ],
       "services": {
         "appinvite_service": {
+          "status": 2,
           "other_platform_oauth_client": [
             {
               "client_id": "231033800630-0vgf76b0dk8sat7c969sluhp6bjv8e5g.apps.googleusercontent.com",

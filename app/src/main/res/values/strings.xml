@@ -22,6 +22,6 @@
     <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
     <string name="admob_rewarded_unit_id" translatable="false">ca-app-pub-3940256099942544/5224354917</string>
 
-    <!-- Google Sign-In Web Client ID fallback: Replace with your actual Web Client ID from Firebase Console -->
-    <string name="default_web_client_id" translatable="false">YOUR_DEFAULT_WEB_CLIENT_ID</string>
+    <!-- Google Sign-In Web Client ID from google-services.json -->
+    <string name="default_web_client_id" translatable="false">231033800630-0vgf76b0dk8sat7c969sluhp6bjv8e5g.apps.googleusercontent.com</string>
 </resources>

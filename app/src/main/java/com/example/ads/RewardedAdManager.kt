@@ -37,7 +37,7 @@ enum class RewardedAdLoadState {
  * and free of eager Chromium/WebView startup overhead.
  */
 class RewardedAdManager(
-    context: Context
+    context: Context,
 ) {
     private val appContext = context.applicationContext
     private val adUnitId: String = if (BuildConfig.DEBUG) {
@@ -55,6 +55,7 @@ class RewardedAdManager(
     val loadState: StateFlow<RewardedAdLoadState> = _loadState.asStateFlow()
 
     private val _lastErrorMessage = MutableStateFlow<String?>(null)
+    @Suppress("unused")
     val lastErrorMessage: StateFlow<String?> = _lastErrorMessage.asStateFlow()
 
     fun initializeAndPreload() {
@@ -119,7 +120,7 @@ class RewardedAdManager(
                         _loadState.value = RewardedAdLoadState.UNAVAILABLE
                         _lastErrorMessage.value = loadAdError.message
                     }
-                }
+                },
             )
         }.onFailure { err ->
             Log.w(TAG, "RewardedAd.load threw exception", err)
@@ -133,7 +134,7 @@ class RewardedAdManager(
         activity: Activity,
         onRewardEarned: (gemsAmount: Long) -> Unit,
         onDismissedWithoutReward: () -> Unit,
-        onFailedToShow: (String) -> Unit
+        onFailedToShow: (String) -> Unit,
     ) {
         val ad = rewardedAd
         if (ad == null) {

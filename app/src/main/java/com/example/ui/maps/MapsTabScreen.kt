@@ -26,7 +26,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material.icons.rounded.MonetizationOn
@@ -188,7 +188,7 @@ fun MapsTabScreen(
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.HelpOutline,
+                                                imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                                                 contentDescription = strings.newPlayerGuideBtn,
                                                 tint = HeritageGold,
                                                 modifier = Modifier.size(22.dp)
@@ -344,7 +344,7 @@ fun MapsTabScreen(
 
 @Composable
 private fun CurrencyPill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     tint: Color,
     value: String
 ) {

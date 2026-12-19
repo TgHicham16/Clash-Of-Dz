@@ -26,7 +26,7 @@ import kotlin.math.ceil
 class GameEngine(
     private val map: MapConfig,
     private val cardLevels: Map<DefenseType, Int> = emptyMap(),
-    private val heroLevel: Int = 1
+    heroLevel: Int = 1,
 ) {
     private val clampedHeroLevel = heroLevel.coerceIn(1, NumidianHeroConfig.MAX_LEVEL)
     private var nextEntityId = 1
@@ -102,7 +102,6 @@ class GameEngine(
             is GameCommand.SpawnEnemy -> handleSpawnEnemy(command.enemyType)
             is GameCommand.TriggerUltimate -> handleTriggerUltimate(command.skill)
             is GameCommand.CollectAirdrop -> handleCollectAirdrop(command.airdropId)
-            else -> false
         }
     }
 

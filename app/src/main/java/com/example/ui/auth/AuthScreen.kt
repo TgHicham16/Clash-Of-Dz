@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -71,26 +70,16 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.rounded.Phone
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.text.input.KeyboardType
 import com.example.R
 import com.example.auth.attemptAutoSignIn
 import com.example.auth.onGoogleSignInClicked
-import com.example.auth.onPhoneSignInClicked
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.ui.common.LanguageIconPicker
-import com.example.ui.theme.CasbahDeepNavy
 import com.example.ui.theme.EnemyCoralRed
 import com.example.ui.theme.HeritageGold
 import kotlin.math.PI
@@ -101,7 +90,7 @@ private data class EmberSpec(
     val speed: Float,
     val phase: Float,
     val radiusDp: Float,
-    val drift: Float
+    val drift: Float,
 )
 
 @Composable
@@ -110,17 +99,15 @@ fun AuthScreen(
     onSelectLanguage: (AppLanguage) -> Unit,
     musicEnabled: Boolean,
     onToggleMusic: () -> Unit,
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    var isLoading by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(value = false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var showPhoneDialog by remember { mutableStateOf(false) }
-    var phoneNumberInput by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -128,7 +115,7 @@ fun AuthScreen(
             credentialManager = credentialManager,
             onAuthSuccess = onAuthSuccess,
             onUnauthenticated = {},
-            scope = scope
+            scope = scope,
         )
     }
 
@@ -165,7 +152,7 @@ fun AuthScreen(
     val embers = remember {
         List(18) { i ->
             EmberSpec(
-                xFraction = ((i * 37 + 11) % 94 + 3) / 100f,
+                xFraction = (((i * 37 + 11) % 94) + 3) / 100f,
                 speed = 0.55f + (i % 5) * 0.20f,
                 phase = (i * 0.17f) % 1f,
                 radiusDp = 1.5f + (i % 4) * 0.8f,
@@ -217,7 +204,7 @@ fun AuthScreen(
             embers.forEach { ember ->
                 val progress = (emberClock * ember.speed + ember.phase) % 1f
                 val y = h * (1.05f - progress * 0.90f)
-                val sway = sin((progress * 2f * PI + ember.phase * 6f).toDouble()).toFloat() * w * ember.drift
+                val sway = sin((progress * 2f * PI + ember.phase * 6f).toFloat()) * w * ember.drift
                 val x = w * ember.xFraction + sway
                 val alpha = (sin(progress * PI).toFloat().coerceIn(0f, 1f)) * 0.58f
                 val r = ember.radiusDp.dp.toPx()
@@ -567,156 +554,7 @@ fun AuthScreen(
                         }
                     }
 
-                    // Phone Number Sign-In Button
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .shadow(12.dp, buttonShape, ambientColor = Color(0x88D4AF37), spotColor = Color(0x99FFD700))
-                            .clip(buttonShape)
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = if (!isLoading) {
-                                        listOf(
-                                            Color(0xFFD4AF37),
-                                            Color(0xFFB8860B),
-                                            Color(0xFF7A5900)
-                                        )
-                                    } else {
-                                        listOf(
-                                            Color(0xFF7A5900),
-                                            Color(0xFF4D3800)
-                                        )
-                                    }
-                                )
-                            )
-                            .border(
-                                width = 2.dp,
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(Color(0xFFFFF1B0), Color(0xFFD4AF37))
-                                ),
-                                shape = buttonShape
-                            )
-                            .clickable(enabled = !isLoading) {
-                                errorMessage = null
-                                showPhoneDialog = true
-                            }
-                            .testTag("phone_sign_in_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .fillMaxWidth()
-                                .height(20.dp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color(0x3BFFFFFF), Color.Transparent)
-                                    )
-                                )
-                        )
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Phone,
-                                contentDescription = null,
-                                tint = Color(0xFFFFFCEB),
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = strings.signInPhone,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color.White,
-                                letterSpacing = 0.4.sp
-                            )
-                        }
-                    }
                 }
-
-    if (showPhoneDialog) {
-        AlertDialog(
-            onDismissRequest = { if (!isLoading) showPhoneDialog = false },
-            containerColor = Color(0xFF102030),
-            titleContentColor = HeritageGold,
-            textContentColor = Color.White,
-            shape = RoundedCornerShape(22.dp),
-            title = {
-                Text(
-                    text = strings.enterPhoneNumberTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
-                        value = phoneNumberInput,
-                        onValueChange = { phoneNumberInput = it },
-                        placeholder = { Text(strings.phoneNumberHint, color = Color.Gray) },
-                        leadingIcon = {
-                            Icon(
-                                imageVector = Icons.Rounded.Phone,
-                                contentDescription = null,
-                                tint = HeritageGold
-                            )
-                        },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = HeritageGold,
-                            unfocusedBorderColor = Color(0xFF304558),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
-                        ),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (phoneNumberInput.trim().length >= 6) {
-                            showPhoneDialog = false
-                            isLoading = true
-                            errorMessage = null
-                            onPhoneSignInClicked(
-                                context = context,
-                                rawPhoneNumber = phoneNumberInput,
-                                onAuthSuccess = {
-                                    isLoading = false
-                                    onAuthSuccess()
-                                },
-                                onAuthError = { msg ->
-                                    isLoading = false
-                                    errorMessage = msg
-                                },
-                                scope = scope
-                            )
-                        } else {
-                            errorMessage = "يرجى إدخال رقم هاتف صحيح."
-                        }
-                    },
-                    enabled = !isLoading
-                ) {
-                    Text(strings.submitPhoneAuth, color = HeritageGold, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showPhoneDialog = false },
-                    enabled = !isLoading
-                ) {
-                    Text(strings.cancel, color = Color.LightGray)
-                }
-            }
-        )
-    }
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,

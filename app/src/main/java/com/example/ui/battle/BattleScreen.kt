@@ -33,7 +33,7 @@ import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material.icons.rounded.MonetizationOn
@@ -673,7 +673,7 @@ private fun BattleTopHud(
                     modifier = Modifier.testTag("toggle_battle_tips_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.HelpOutline,
+                        imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                         contentDescription = strings.newPlayerGuideBtn,
                         tint = if (tipsVisible) HeritageGold else Color(0xFF8AA5BA),
                         modifier = Modifier.size(22.dp)

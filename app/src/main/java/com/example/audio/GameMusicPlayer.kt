@@ -28,7 +28,7 @@ import kotlin.math.tanh
  */
 class GameMusicPlayer(
     initialEnabled: Boolean = true,
-    initialVolume: Float = 0.72f
+    initialVolume: Float = 0.72f,
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -172,7 +172,7 @@ class GameMusicPlayer(
 
     private fun updatePlaybackLocked() {
         val track = audioTrack ?: return
-        val shouldPlay = isEnabled && userVolume > 0.01f && appInForeground && !released
+        val shouldPlay = (isEnabled && (userVolume > 0.01f) && appInForeground && !released)
         runCatching {
             if (shouldPlay) {
                 applyVolumeLocked()
@@ -201,6 +201,7 @@ class GameMusicPlayer(
         val totalSamples = (totalSec * SAMPLE_RATE).toInt()
         val mix = DoubleArray(totalSamples)
 
+        @Suppress("ArrayInDataClass")
         data class ChaabiBar(
             val barIndex: Int,
             val oudBassMidi: Int,

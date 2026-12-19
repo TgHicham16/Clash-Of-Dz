@@ -10,10 +10,16 @@ import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.PhoneAuthOptions
+import com.google.firebase.auth.PhoneAuthProvider
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -21,6 +27,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 
 tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -28,11 +35,12 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+@Suppress("DiscouragedApi")
 private fun getWebClientId(context: Context): String? {
     val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
     if (resId != 0) {
         val client = context.getString(resId)
-        if (client.isNotBlank() && client != "YOUR_DEFAULT_WEB_CLIENT_ID" && !client.startsWith("YOUR_")) {
+        if (client.isNotBlank() && (client != "YOUR_DEFAULT_WEB_CLIENT_ID") && (!client.startsWith("YOUR_"))) {
             return client
         }
     }
@@ -44,9 +52,9 @@ fun attemptAutoSignIn(
     credentialManager: CredentialManager,
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit,
-    scope: CoroutineScope
+    scope: CoroutineScope,
 ) {
-    if (Firebase.auth.currentUser != null) {
+    if (Firebase.auth.currentUser?.isAnonymous == false) {
         onAuthSuccess()
         return
     }
@@ -59,9 +67,9 @@ fun attemptAutoSignIn(
         return
     }
     val googleIdOption = GetGoogleIdOption.Builder()
-        .setFilterByAuthorizedAccounts(true)
+        .setFilterByAuthorizedAccounts(filterByAuthorizedAccounts = true)
         .setServerClientId(clientId)
-        .setAutoSelectEnabled(true)
+        .setAutoSelectEnabled(autoSelectEnabled = true)
         .build()
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(googleIdOption)
@@ -69,9 +77,9 @@ fun attemptAutoSignIn(
     scope.launch {
         try {
             val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            if ((cred is CustomCredential) && (cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                signInOrLinkCredential(GoogleAuthProvider.getCredential(token, null))
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
@@ -84,17 +92,28 @@ fun attemptAutoSignIn(
     }
 }
 
-private fun parseAuthErrorMessage(e: Exception, clientId: String?): String {
+private fun parseAuthErrorMessage(e: Exception): String {
     val msg = e.message.orEmpty()
     return when {
         msg.contains("restricted to administrators", ignoreCase = true) ->
             "إنشاء الحسابات مقيّد في Firebase Console. يرجى الذهاب إلى Firebase Console -> Authentication -> Settings وإلغاء تحديد 'Block creation of new accounts'."
         msg.contains("CONFIGURATION_NOT_FOUND", ignoreCase = true) ->
-            "طريقة تسجيل الدخول غير مفعلة في Firebase Console. يرجى تفعيل Google Sign-In أو Anonymous Sign-In."
-        clientId.isNullOrBlank() ->
-            "يرجى إضافة Web Client ID من Firebase Console لتشغيل تسجيل الدخول عبر Google."
+            "طريقة المصادقة غير مهيأة في Firebase. تحقق من تفعيل Phone وGoogle في Authentication."
         else -> e.localizedMessage ?: "فشل تسجيل الدخول."
     }
+}
+
+private suspend fun signInOrLinkCredential(credential: AuthCredential) {
+    val currentUser = Firebase.auth.currentUser
+    if (currentUser?.isAnonymous == true) {
+        try {
+            currentUser.linkWithCredential(credential).await()
+            return
+        } catch (_: FirebaseAuthUserCollisionException) {
+            Log.w("Auth", "Credential already belongs to another account; signing in to it")
+        }
+    }
+    Firebase.auth.signInWithCredential(credential).await()
 }
 
 fun onGoogleSignInClicked(
@@ -103,85 +122,127 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {}
+    onAuthCancelled: () -> Unit = {},
 ) {
     val activity = context.findActivity() ?: run {
         onAuthError("تعذر تشغيل تسجيل الدخول بدون نشاط صالح.")
         return
     }
     val clientId = getWebClientId(context)
-
-    scope.launch {
-        if (!clientId.isNullOrBlank()) {
-            val googleIdOption = GetGoogleIdOption.Builder()
-                .setServerClientId(clientId)
-                .setFilterByAuthorizedAccounts(false)
-                .setAutoSelectEnabled(false)
-                .build()
-            val request = GetCredentialRequest.Builder()
-                .addCredentialOption(googleIdOption)
-                .build()
-            try {
-                val cred = credentialManager.getCredential(activity, request).credential
-                if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                    val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                    Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                    onAuthSuccess()
-                    return@launch
-                }
-            } catch (e: GetCredentialCancellationException) {
-                val isReauthError = e.message?.contains("16") == true || e.message?.contains("reauth", ignoreCase = true) == true
-                if (isReauthError) {
-                    Log.w("Auth", "Google Sign-In returned reauth error (${e.message}), trying fallback", e)
-                } else {
-                    Log.w("Auth", "Google Sign-In flow cancelled or dismissed by user: ${e.message}", e)
-                    onAuthCancelled()
-                    return@launch
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w("Auth", "Google Sign-In failed or not configured (${e.message}), trying anonymous sign-in fallback", e)
-            }
-        }
-
-        // Fallback to Firebase Anonymous Sign-In if Google Sign-In is unconfigured or fails
-        try {
-            Firebase.auth.signInAnonymously().await()
-            onAuthSuccess()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.e("Auth", "Firebase authentication failed completely", e)
-            onAuthError(parseAuthErrorMessage(e, clientId))
-        }
-    }
-}
-
-fun onPhoneSignInClicked(
-    context: Context,
-    rawPhoneNumber: String,
-    onAuthSuccess: () -> Unit,
-    onAuthError: (String) -> Unit,
-    scope: CoroutineScope
-) {
-    val phone = rawPhoneNumber.trim()
-    if (phone.length < 6) {
-        onAuthError("يرجى إدخال رقم هاتف صحيح.")
+    if (clientId.isNullOrBlank()) {
+        onAuthError("إعداد Google غير مكتمل: لم يتم العثور على Web Client ID في إعدادات Firebase.")
         return
     }
 
     scope.launch {
         try {
-            if (Firebase.auth.currentUser == null) {
-                Firebase.auth.signInAnonymously().await()
+            // This is an explicit Google-button flow. Unlike GetGoogleIdOption,
+            // it can prompt the user to add or re-authenticate a Google account.
+            val googleOption = GetSignInWithGoogleOption.Builder(clientId)
+                .build()
+            val request = GetCredentialRequest.Builder()
+                .addCredentialOption(googleOption)
+                .build()
+            val cred = credentialManager.getCredential(activity, request).credential
+            if ((cred !is CustomCredential) || (cred.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)) {
+                onAuthError("لم يتم استلام بيانات اعتماد Google صالحة.")
+                return@launch
             }
+            val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+            Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
             onAuthSuccess()
+        } catch (e: GetCredentialCancellationException) {
+            Log.i("Auth", "Google Sign-In cancelled by user", e)
+            onAuthCancelled()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e("Auth", "Phone Sign-In failed", e)
-            onAuthError(parseAuthErrorMessage(e, "phone_auth"))
+            Log.e("Auth", "Google Sign-In failed", e)
+            onAuthError(parseAuthErrorMessage(e))
+        }
+    }
+}
+
+/**
+ * Starts Firebase's real SMS phone-verification flow. A phone number is not
+ * considered authenticated until Firebase completes verification.
+ */
+@Suppress("unused")
+fun startPhoneVerification(
+    context: Context,
+    e164PhoneNumber: String,
+    scope: CoroutineScope,
+    onCodeSent: (verificationId: String) -> Unit,
+    onVerified: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    val activity = context.findActivity() ?: run {
+        onError("تعذر بدء التحقق: لم يتم العثور على شاشة Android صالحة.")
+        return
+    }
+    val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+        override fun onVerificationCompleted(credential: PhoneAuthCredential) {
+            scope.launch {
+                try {
+                    signInOrLinkCredential(credential)
+                    onVerified()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.e("Auth", "Automatic phone verification sign-in failed", e)
+                    onError(parseAuthErrorMessage(e))
+                }
+            }
+        }
+
+        override fun onVerificationFailed(exception: com.google.firebase.FirebaseException) {
+            Log.e("Auth", "Phone verification request failed", exception)
+            onError(parseAuthErrorMessage(exception))
+        }
+
+        override fun onCodeSent(
+            verificationId: String,
+            token: PhoneAuthProvider.ForceResendingToken,
+        ) {
+            onCodeSent(verificationId)
+        }
+    }
+    try {
+        val options = PhoneAuthOptions.newBuilder(Firebase.auth)
+            .setPhoneNumber(e164PhoneNumber)
+            .setTimeout(60L, TimeUnit.SECONDS)
+            .setActivity(activity)
+            .setCallbacks(callbacks)
+            .build()
+        PhoneAuthProvider.verifyPhoneNumber(options)
+    } catch (e: Exception) {
+        Log.e("Auth", "Could not start phone verification", e)
+        onError(parseAuthErrorMessage(e))
+    }
+}
+
+@Suppress("unused")
+fun verifyPhoneSmsCode(
+    verificationId: String,
+    smsCode: String,
+    scope: CoroutineScope,
+    onVerified: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    if ((smsCode.length != 6) || (!smsCode.all(Char::isDigit))) {
+        onError("أدخل رمز التحقق المكوّن من 6 أرقام.")
+        return
+    }
+    scope.launch {
+        try {
+            val credential = PhoneAuthProvider.getCredential(verificationId, smsCode)
+            signInOrLinkCredential(credential)
+            onVerified()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e("Auth", "SMS code verification failed", e)
+            onError("رمز التحقق غير صحيح أو انتهت صلاحيته. تحقق منه وحاول مجدداً.")
         }
     }
 }
@@ -189,7 +250,7 @@ fun onPhoneSignInClicked(
 fun signOutFromApp(
     credentialManager: CredentialManager,
     scope: CoroutineScope,
-    onSignOutComplete: () -> Unit = {}
+    onSignOutComplete: () -> Unit = {},
 ) {
     scope.launch {
         withContext(NonCancellable) {

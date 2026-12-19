@@ -1,7 +1,6 @@
 package com.example.data
 
 import android.content.Context
-import com.example.R
 import com.example.security.AntiCheatBotEngine
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -23,12 +22,10 @@ import java.util.UUID
 
 class AdminRepository(
     private val db: FirebaseFirestore,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
 ) {
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        getFirestoreInstance(context)
     )
 
     companion object {
@@ -43,6 +40,7 @@ class AdminRepository(
         return user.email?.trim()?.lowercase().orEmpty()
     }
 
+    @Suppress("unused")
     fun isPrimaryOwner(email: String?): Boolean =
         email?.trim()?.lowercase() == OWNER_EMAIL
 
@@ -56,7 +54,6 @@ class AdminRepository(
             emit(AdminRole.OWNER)
             return@flow
         }
-        val path = "admins/$normalized"
         emitAll(
             db.collection("admins").document(normalized)
                 .snapshots()
@@ -90,7 +87,7 @@ class AdminRepository(
                         .firstOrNull()
                     if (fsErr == null && error is CancellationException) throw error
                     val ex = fsErr ?: (error as? Exception)
-                    if (ex != null) handleFirestoreError(ex, OperationType.LIST, path)
+                    ex?.let { handleFirestoreError(it, OperationType.LIST, path) }
                     throw error
                 }
         )
