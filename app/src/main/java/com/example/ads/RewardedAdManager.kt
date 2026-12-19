@@ -120,7 +120,7 @@ class RewardedAdManager(
                         _loadState.value = RewardedAdLoadState.UNAVAILABLE
                         _lastErrorMessage.value = loadAdError.message
                     }
-                }
+                },
             )
         }.onFailure { err ->
             Log.w(TAG, "RewardedAd.load threw exception", err)
@@ -134,7 +134,7 @@ class RewardedAdManager(
         activity: Activity,
         onRewardEarned: (gemsAmount: Long) -> Unit,
         onDismissedWithoutReward: () -> Unit,
-        onFailedToShow: (String) -> Unit
+        onFailedToShow: (String) -> Unit,
     ) {
         val ad = rewardedAd
         if (ad == null) {

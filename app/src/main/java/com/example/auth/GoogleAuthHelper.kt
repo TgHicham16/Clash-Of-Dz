@@ -35,11 +35,12 @@ tailrec fun Context?.findActivity(): Activity? = when (this) {
     else -> null
 }
 
+@Suppress("DiscouragedApi")
 private fun getWebClientId(context: Context): String? {
     val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
     if (resId != 0) {
         val client = context.getString(resId)
-        if (client.isNotBlank() && client != "YOUR_DEFAULT_WEB_CLIENT_ID" && !client.startsWith("YOUR_")) {
+        if (client.isNotBlank() && (client != "YOUR_DEFAULT_WEB_CLIENT_ID") && (!client.startsWith("YOUR_"))) {
             return client
         }
     }
@@ -51,7 +52,7 @@ fun attemptAutoSignIn(
     credentialManager: CredentialManager,
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit,
-    scope: CoroutineScope
+    scope: CoroutineScope,
 ) {
     if (Firebase.auth.currentUser?.isAnonymous == false) {
         onAuthSuccess()
@@ -66,9 +67,9 @@ fun attemptAutoSignIn(
         return
     }
     val googleIdOption = GetGoogleIdOption.Builder()
-        .setFilterByAuthorizedAccounts(true)
+        .setFilterByAuthorizedAccounts(filterByAuthorizedAccounts = true)
         .setServerClientId(clientId)
-        .setAutoSelectEnabled(true)
+        .setAutoSelectEnabled(autoSelectEnabled = true)
         .build()
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(googleIdOption)
@@ -76,7 +77,7 @@ fun attemptAutoSignIn(
     scope.launch {
         try {
             val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            if ((cred is CustomCredential) && (cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 signInOrLinkCredential(GoogleAuthProvider.getCredential(token, null))
                 onAuthSuccess()
@@ -121,7 +122,7 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {}
+    onAuthCancelled: () -> Unit = {},
 ) {
     val activity = context.findActivity() ?: run {
         onAuthError("تعذر تشغيل تسجيل الدخول بدون نشاط صالح.")
@@ -143,7 +144,7 @@ fun onGoogleSignInClicked(
                 .addCredentialOption(googleOption)
                 .build()
             val cred = credentialManager.getCredential(activity, request).credential
-            if (cred !is CustomCredential || cred.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            if ((cred !is CustomCredential) || (cred.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)) {
                 onAuthError("لم يتم استلام بيانات اعتماد Google صالحة.")
                 return@launch
             }
@@ -173,7 +174,7 @@ fun startPhoneVerification(
     scope: CoroutineScope,
     onCodeSent: (verificationId: String) -> Unit,
     onVerified: () -> Unit,
-    onError: (String) -> Unit
+    onError: (String) -> Unit,
 ) {
     val activity = context.findActivity() ?: run {
         onError("تعذر بدء التحقق: لم يتم العثور على شاشة Android صالحة.")
@@ -201,7 +202,7 @@ fun startPhoneVerification(
 
         override fun onCodeSent(
             verificationId: String,
-            token: PhoneAuthProvider.ForceResendingToken
+            token: PhoneAuthProvider.ForceResendingToken,
         ) {
             onCodeSent(verificationId)
         }
@@ -226,9 +227,9 @@ fun verifyPhoneSmsCode(
     smsCode: String,
     scope: CoroutineScope,
     onVerified: () -> Unit,
-    onError: (String) -> Unit
+    onError: (String) -> Unit,
 ) {
-    if (smsCode.length != 6 || !smsCode.all(Char::isDigit)) {
+    if ((smsCode.length != 6) || (!smsCode.all(Char::isDigit))) {
         onError("أدخل رمز التحقق المكوّن من 6 أرقام.")
         return
     }
@@ -249,7 +250,7 @@ fun verifyPhoneSmsCode(
 fun signOutFromApp(
     credentialManager: CredentialManager,
     scope: CoroutineScope,
-    onSignOutComplete: () -> Unit = {}
+    onSignOutComplete: () -> Unit = {},
 ) {
     scope.launch {
         withContext(NonCancellable) {

@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -71,7 +70,6 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,7 +80,6 @@ import com.example.auth.onGoogleSignInClicked
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalAppStrings
 import com.example.ui.common.LanguageIconPicker
-import com.example.ui.theme.CasbahDeepNavy
 import com.example.ui.theme.EnemyCoralRed
 import com.example.ui.theme.HeritageGold
 import kotlin.math.PI
@@ -93,7 +90,7 @@ private data class EmberSpec(
     val speed: Float,
     val phase: Float,
     val radiusDp: Float,
-    val drift: Float
+    val drift: Float,
 )
 
 @Composable
@@ -102,14 +99,14 @@ fun AuthScreen(
     onSelectLanguage: (AppLanguage) -> Unit,
     musicEnabled: Boolean,
     onToggleMusic: () -> Unit,
-    onAuthSuccess: () -> Unit
+    onAuthSuccess: () -> Unit,
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
-    var isLoading by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(value = false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
@@ -118,7 +115,7 @@ fun AuthScreen(
             credentialManager = credentialManager,
             onAuthSuccess = onAuthSuccess,
             onUnauthenticated = {},
-            scope = scope
+            scope = scope,
         )
     }
 
@@ -155,7 +152,7 @@ fun AuthScreen(
     val embers = remember {
         List(18) { i ->
             EmberSpec(
-                xFraction = ((i * 37 + 11) % 94 + 3) / 100f,
+                xFraction = (((i * 37 + 11) % 94) + 3) / 100f,
                 speed = 0.55f + (i % 5) * 0.20f,
                 phase = (i * 0.17f) % 1f,
                 radiusDp = 1.5f + (i % 4) * 0.8f,
@@ -207,7 +204,7 @@ fun AuthScreen(
             embers.forEach { ember ->
                 val progress = (emberClock * ember.speed + ember.phase) % 1f
                 val y = h * (1.05f - progress * 0.90f)
-                val sway = sin((progress * 2f * PI + ember.phase * 6f).toDouble()).toFloat() * w * ember.drift
+                val sway = sin((progress * 2f * PI + ember.phase * 6f).toFloat()) * w * ember.drift
                 val x = w * ember.xFraction + sway
                 val alpha = (sin(progress * PI).toFloat().coerceIn(0f, 1f)) * 0.58f
                 val r = ember.radiusDp.dp.toPx()
